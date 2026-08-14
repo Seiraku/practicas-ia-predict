@@ -1,0 +1,98 @@
+# UniPrácticas AI
+
+Portal experimental de prácticas profesionales para estudiantes de Ingeniería en Informática.
+Permite comparar **búsqueda manual** vs **recomendación predictiva** sobre la misma base de datos.
+
+Stack: React + Tailwind (frontend) · FastAPI + scikit-learn (backend) · MongoDB (persistencia).
+
+## 1. Cómo ejecutar el proyecto
+
+Backend:
+```bash
+cd backend
+pip install -r requirements.txt      # incluye scikit-learn
+# variables en backend/.env: MONGO_URL, DB_NAME, CORS_ORIGINS
+uvicorn server:app --host 0.0.0.0 --port 8001 --reload
+```
+
+Frontend:
+```bash
+cd frontend
+yarn install
+yarn start        # usa REACT_APP_BACKEND_URL desde frontend/.env
+```
+
+Los datos iniciales (8 prácticas del CSV + 10 adicionales de informática y 3 perfiles) están en
+`backend/data_seed.py` y se cargan automáticamente en MongoDB al iniciar el backend.
+
+En este entorno los servicios corren con supervisor: `sudo supervisorctl restart backend frontend`.
+
+## 2. Cómo funciona el recomendador
+
+`backend/recommender.py` implementa un recomendador híbrido liviano (CPU, sin APIs externas):
+
+1. **Capa de contenido**: se construye un texto por práctica (título, tipo, requisitos, descripción,
+   responsabilidades, modalidad, ciudad, beneficios) y un texto de perfil (mención, especialidad,
+   habilidades, intereses, preferencia de modalidad). Se vectorizan con **TF-IDF** y se calcula
+   **similitud coseno**.
+2. **Características estructuradas**: coincidencia de habilidades, de intereses, de modalidad,
+   compatibilidad de duración y coincidencia de especialidad.
+3. **Señal de comportamiento**: centroide TF-IDF de las prácticas con interacciones positivas
+   (guardar, comparar, postular, feedback útil) y similitud coseno contra ese centroide.
+4. **Capa predictiva**: con al menos 4 prácticas etiquetadas (positivas/negativas) se entrena una
+   **Logistic Regression** (`random_state=42`) sobre el vector de características y su probabilidad
+   se mezcla con el puntaje de contenido. Con poco historial se usa solo el fallback de contenido.
+5. El **slider de sensibilidad** (Exploratorio / Equilibrado / Preciso) escala el peso de la
+   similitud con el perfil; en modo exploratorio se bonifican prácticas menos similares.
+
+Todo es determinista: mismos datos ⇒ mismo orden.
+
+## 3. Variables que usa el modelo
+
+`sim` (TF-IDF coseno perfil–práctica), `skill` (habilidades coincidentes / total),
+`interest` (intereses coincidentes / total), `modalidad` (0/1), `duracion` (0/1 dentro del rango
+preferido), `especialidad` (solapamiento de términos), `behavior` (similitud con historial positivo).
+El feedback negativo penaliza directamente la práctica.
+
+## 4. Cómo se almacenan las interacciones
+
+Colección `interacciones_usuario`: `id, usuario_id, practica_id, tipo_interaccion, timestamp, modo, detalle`.
+Tipos: `search, view_detail, save, unsave, compare, uncompare, apply, feedback_positive,
+feedback_negative, filter, click, mode_change`. `modo` es `manual` o `predictive`.
+Otras colecciones: `practicas`, `perfiles`, `guardadas`, `comparaciones`, `postulaciones`, `config_usuario`.
+
+## 5. Cambiar entre modo Manual y Predictivo
+
+Interruptor **Manual / Predictivo** en la barra superior, o las pestañas **Manual | Predictivas**
+en la pantalla *Explorar prácticas*. El cambio se registra como interacción `mode_change`.
+
+## 6. Cambiar el perfil del estudiante
+
+Selector de perfil en la barra superior (Perfil 1 — Ciencia de Datos, Perfil 2 — Front-end,
+Perfil 3 — Infraestructura/DevOps). Cada perfil tiene su propio historial de interacciones.
+
+## 7. Cómo agregar nuevas prácticas
+
+Agrega un diccionario a `PRACTICAS` en `backend/data_seed.py` (con `id`, `duracion_meses`,
+`descripcion` y `responsabilidades`) y reinicia el backend. Para recargar la colección:
+`db.practicas.drop()` en MongoDB antes de reiniciar.
+
+## 8. Cómo agregar nuevos perfiles
+
+Agrega una entrada a `PERFILES` en `backend/data_seed.py` con el mismo esquema
+(`habilidades`, `intereses`, `preferencias`) y reinicia el backend.
+
+## 9. Cómo consultar las interacciones registradas
+
+- `GET /api/interactions/{usuario_id}` — listado y resumen por tipo.
+- `GET /api/metrics/{usuario_id}` — totales por modo, por tipo y prácticas exploradas.
+- Vista *Perfil → Registro experimental* muestra los mismos datos en la interfaz.
+- Directo en MongoDB: `db.interacciones_usuario.find({usuario_id: 1})`.
+
+## API principal
+
+`GET /api/profiles` · `GET /api/practices` · `GET /api/practices/{id}` ·
+`GET /api/recommendations/{usuario_id}` · `POST /api/interactions` ·
+`POST /api/saved` · `DELETE /api/saved/{id}` · `POST /api/compare` · `DELETE /api/compare/{id}` ·
+`POST /api/applications` · `POST /api/feedback` · `GET /api/profile/{id}/signals` ·
+`GET|PUT /api/settings` · `GET /api/metrics/{id}` · `POST /api/reset/{id}`

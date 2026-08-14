@@ -1,0 +1,15 @@
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Karla:wght@400;500;600;700&display=swap");
+
+.font-heading {
+  font-family: "Outfit", sans-serif;
+}
+
+body {
+  font-family: "Karla", "Karla Fallback", sans-serif;
+  color: #0f172a;
+}
+
+::selection {
+  background: #1d4ed8;
+  color: #fff;
+}
