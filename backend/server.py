@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from data_seed import PRACTICAS, PERFILES
 from recommender import Recomendador, _pasa_filtros
+import test_mode
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -450,6 +451,8 @@ def _perfil_doc(body: PerfilIn) -> dict:
 
 
 app.include_router(api)
+app.include_router(test_mode.router)
+test_mode.init(db, lambda: recomendador)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,

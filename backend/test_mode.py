@@ -1,0 +1,558 @@
+"""Modo Prueba / Evaluación Experimental: sesiones aisladas, tareas obligatorias, métricas y exportación."""
+import csv
+import io
+import os
+import uuid
+from datetime import datetime, timezone
+from typing import Optional, List, Literal
+
+from fastapi import APIRouter, HTTPException, Header, Response
+from pydantic import BaseModel
+
+from data_seed import PERFIL_PRUEBA
+from recommender import _pasa_filtros
+
+router = APIRouter(prefix="/api/test")
+
+_db = None
+_get_reco = None
+
+
+def init(db, get_reco):
+    global _db, _get_reco
+    _db = db
+    _get_reco = get_reco
+
+
+TAREAS = [
+    {"numero": 1, "clave": "T1", "nombre": "Explorar oportunidades",
+     "titulo": "Tarea 1: Explorar oportunidades",
+     "instruccion": "Explora las oportunidades disponibles e identifica tres prácticas profesionales que consideres interesantes para tu perfil.",
+     "ayuda": "Usa el botón «Seleccionar para esta prueba» en tres prácticas."},
+    {"numero": 2, "clave": "T2", "nombre": "Buscar oportunidades",
+     "titulo": "Tarea 2: Buscar oportunidades",
+     "instruccion": "Busca oportunidades de práctica utilizando los criterios de búsqueda disponibles, como ciudad, modalidad, duración o área de interés.",
+     "ayuda": "Escribe una búsqueda o aplica al menos un filtro y revisa los resultados."},
+    {"numero": 3, "clave": "T3", "nombre": "Revisar información",
+     "titulo": "Tarea 3: Revisar información",
+     "instruccion": "Selecciona una práctica de tu interés y revisa detalladamente la información disponible antes de continuar.",
+     "ayuda": "Abre el detalle de una práctica y revisa sus secciones."},
+    {"numero": 4, "clave": "T4", "nombre": "Guardar una oportunidad",
+     "titulo": "Tarea 4: Guardar una oportunidad",
+     "instruccion": "Selecciona una práctica que consideres interesante y guárdala para revisarla posteriormente.",
+     "ayuda": "Usa el botón «Guardar» en una práctica."},
+    {"numero": 5, "clave": "T5", "nombre": "Iniciar postulación",
+     "titulo": "Tarea 5: Seleccionar una práctica e iniciar postulación",
+     "instruccion": "Selecciona una práctica que consideres adecuada para tu perfil e inicia el proceso de postulación.",
+     "ayuda": "Usa el botón «Postular» y confirma la postulación simulada."},
+]
+
+CLICK_EVENTS = {
+    "PRACTICE_SELECTED", "PRACTICE_VIEWED", "PRACTICE_SAVED", "APPLICATION_STARTED",
+    "RECOMMENDATION_CLICKED", "AI_EXPLANATION_VIEWED", "TRANSPARENCY_VIEWED",
+    "SEARCH", "FILTER_APPLIED", "FILTER_REMOVED", "CLICK",
+}
+RECOMMENDATION_EVENTS = {"RECOMMENDATION_VIEWED", "RECOMMENDATION_CLICKED",
+                         "AI_EXPLANATION_VIEWED", "TRANSPARENCY_VIEWED"}
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso() -> str:
+    return now().isoformat()
+
+
+def _parse(ts: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(ts) if ts else None
+
+
+# ---------------- modelos ----------------
+class SesionIn(BaseModel):
+    participant_id: Optional[str] = None
+    version: Optional[Literal["manual", "predictive"]] = None
+
+
+class EventoIn(BaseModel):
+    event_type: str
+    screen: str = "test"
+    metadata: dict = {}
+
+
+class PracticaRef(BaseModel):
+    practica_id: int
+    origen: Optional[str] = None
+
+
+# ---------------- helpers ----------------
+async def _sesion(session_id: str) -> dict:
+    s = await _db.test_sessions.find_one({"id": session_id}, {"_id": 0})
+    if not s:
+        raise HTTPException(404, "Sesión de prueba no encontrada")
+    return s
+
+
+async def _sesion_activa(session_id: str) -> dict:
+    s = await _sesion(session_id)
+    if s["status"] in ("completed", "abandoned"):
+        raise HTTPException(400, "La sesión ya fue cerrada y no puede modificarse")
+    return s
+
+
+async def _tareas(session_id: str) -> List[dict]:
+    return await _db.task_results.find({"session_id": session_id}, {"_id": 0}).sort("task_number", 1).to_list(20)
+
+
+async def _log(session_id: str, participant_id: str, task_number: int, event_type: str,
+               screen: str, metadata: dict):
+    await _db.interaction_events.insert_one({
+        "id": str(uuid.uuid4()), "session_id": session_id, "participant_id": participant_id,
+        "task_number": task_number, "timestamp": iso(), "event_type": event_type,
+        "screen": screen, "metadata": metadata or {},
+    })
+    inc = {}
+    if event_type in CLICK_EVENTS:
+        inc["clicks_count"] = 1
+    if event_type in ("PAGE_VIEW", "NAVIGATION_BACK"):
+        inc["navigation_count"] = 1
+    if event_type in RECOMMENDATION_EVENTS:
+        inc["recommendation_interactions"] = 1
+    update = {}
+    if inc:
+        update["$inc"] = inc
+    if event_type == "FILTER_APPLIED" and metadata.get("filter"):
+        update["$addToSet"] = {"used_filters": f"{metadata['filter']}={metadata.get('value', '')}"}
+    if update:
+        await _db.task_results.update_one({"session_id": session_id, "task_number": task_number}, update)
+
+
+async def _interacciones_sesion(session_id: str) -> List[dict]:
+    mapa = {
+        "PRACTICE_SAVED": "save", "PRACTICE_SELECTED": "compare",
+        "APPLICATION_STARTED": "apply", "PRACTICE_VIEWED": "view_detail",
+        "RECOMMENDATION_CLICKED": "click",
+    }
+    evs = await _db.interaction_events.find(
+        {"session_id": session_id, "event_type": {"$in": list(mapa)}}, {"_id": 0}
+    ).sort("timestamp", 1).to_list(2000)
+    return [
+        {"practica_id": e["metadata"].get("practica_id"), "tipo_interaccion": mapa[e["event_type"]],
+         "timestamp": e["timestamp"]}
+        for e in evs if e["metadata"].get("practica_id")
+    ]
+
+
+async def _estado(s: dict) -> dict:
+    tareas = await _tareas(s["id"])
+    return {
+        "sesion": s,
+        "tareas_definicion": TAREAS,
+        "tareas": tareas,
+        "seleccionadas": s.get("selected_practices", []),
+        "guardadas": s.get("saved_practices", []),
+        "postulaciones": s.get("applications", []),
+    }
+
+
+# ---------------- sesiones ----------------
+@router.post("/sessions")
+async def crear_sesion(body: SesionIn):
+    total = await _db.test_sessions.count_documents({})
+    participant = body.participant_id or f"P{total + 1:03d}"
+    if body.version:
+        version = body.version
+    else:
+        manual = await _db.test_sessions.count_documents({"version": "manual"})
+        pred = await _db.test_sessions.count_documents({"version": "predictive"})
+        version = "manual" if manual <= pred else "predictive"
+
+    session_id = str(uuid.uuid4())
+    doc = {
+        "id": session_id, "participant_id": participant, "version": version,
+        "profile_id": PERFIL_PRUEBA["id"], "start_time": iso(), "end_time": None,
+        "total_duration_seconds": None, "current_task": 1, "status": "in_progress",
+        "completed": False, "selected_practices": [], "saved_practices": [], "applications": [],
+        "last_activity": iso(),
+    }
+    await _db.test_sessions.insert_one(dict(doc))
+    tareas = []
+    for t in TAREAS:
+        tareas.append({
+            "id": str(uuid.uuid4()), "session_id": session_id, "participant_id": participant,
+            "task_number": t["numero"], "task_name": t["nombre"],
+            "status": "in_progress" if t["numero"] == 1 else "pending",
+            "start_time": iso() if t["numero"] == 1 else None, "end_time": None,
+            "duration_seconds": None, "clicks_count": 0, "navigation_count": 0,
+            "success": False, "error_attempts": 0, "selected_practices": [],
+            "used_filters": [], "recommendation_interactions": 0,
+        })
+    await _db.task_results.insert_many([dict(t) for t in tareas])
+    await _log(session_id, participant, 1, "SESSION_STARTED", "test_intro", {"version": version})
+    return await _estado(await _sesion(session_id))
+
+
+@router.get("/sessions/{session_id}")
+async def obtener_sesion(session_id: str):
+    return await _estado(await _sesion(session_id))
+
+
+@router.get("/profile")
+async def perfil_prueba():
+    return PERFIL_PRUEBA
+
+
+@router.post("/sessions/{session_id}/events")
+async def registrar_evento(session_id: str, body: EventoIn):
+    s = await _sesion_activa(session_id)
+    await _log(session_id, s["participant_id"], s["current_task"], body.event_type, body.screen, body.metadata)
+    await _db.test_sessions.update_one({"id": session_id}, {"$set": {"last_activity": iso()}})
+    return {"ok": True}
+
+
+@router.get("/sessions/{session_id}/practices")
+async def practicas_sesion(session_id: str, q: Optional[str] = None, ciudad: Optional[str] = None,
+                           modalidad: Optional[str] = None, duracion: Optional[str] = None,
+                           tipo_practica: Optional[str] = None):
+    s = await _sesion(session_id)
+    reco = _get_reco()
+    filtros = {"q": q, "ciudad": ciudad, "modalidad": modalidad, "duracion": duracion,
+               "tipo_practica": tipo_practica}
+    if s["version"] == "predictive":
+        interacciones = await _interacciones_sesion(session_id)
+        items = reco.recomendar(PERFIL_PRUEBA, interacciones, "equilibrado", True, filtros=filtros)
+    else:
+        items = sorted([p for p in reco.practicas if _pasa_filtros(p, filtros)], key=lambda p: p["id"])
+    return {"version": s["version"], "items": items}
+
+
+@router.get("/sessions/{session_id}/practices/{practica_id}")
+async def detalle_sesion(session_id: str, practica_id: int):
+    s = await _sesion(session_id)
+    reco = _get_reco()
+    p = next((x for x in reco.practicas if x["id"] == practica_id), None)
+    if not p:
+        raise HTTPException(404, "Práctica no encontrada")
+    out = dict(p)
+    if s["version"] == "predictive":
+        interacciones = await _interacciones_sesion(session_id)
+        centroide = reco.behavior(interacciones)[0]
+        f = reco.features(PERFIL_PRUEBA, p, centroide)
+        out["explicaciones"] = reco.explicar(PERFIL_PRUEBA, f, p, interacciones)
+        out["senales"] = reco.senales(f, interacciones)
+    return out
+
+
+# ---------------- acciones de la prueba ----------------
+@router.post("/sessions/{session_id}/select")
+async def seleccionar(session_id: str, body: PracticaRef):
+    s = await _sesion_activa(session_id)
+    sel = list(s.get("selected_practices", []))
+    if body.practica_id in sel:
+        sel.remove(body.practica_id)
+        evento = "PRACTICE_UNSELECTED"
+    else:
+        if len(sel) >= 3:
+            raise HTTPException(400, "Solo puedes seleccionar tres prácticas en esta tarea")
+        sel.append(body.practica_id)
+        evento = "PRACTICE_SELECTED"
+    await _db.test_sessions.update_one({"id": session_id}, {"$set": {"selected_practices": sel, "last_activity": iso()}})
+    await _db.task_results.update_one({"session_id": session_id, "task_number": s["current_task"]},
+                                      {"$set": {"selected_practices": sel}})
+    await _log(session_id, s["participant_id"], s["current_task"], evento, "test_explorer",
+               {"practica_id": body.practica_id, "origen": body.origen})
+    return {"seleccionadas": sel}
+
+
+@router.post("/sessions/{session_id}/saved")
+async def guardar(session_id: str, body: PracticaRef):
+    s = await _sesion_activa(session_id)
+    ya = await _db.saved_practices_session.find_one({"session_id": session_id, "practice_id": body.practica_id})
+    if not ya:
+        await _db.saved_practices_session.insert_one({
+            "id": str(uuid.uuid4()), "session_id": session_id, "practice_id": body.practica_id,
+            "timestamp": iso(), "origen": body.origen,
+        })
+        await _db.test_sessions.update_one({"id": session_id}, {"$addToSet": {"saved_practices": body.practica_id}})
+    await _log(session_id, s["participant_id"], s["current_task"], "PRACTICE_SAVED", "test_explorer",
+               {"practica_id": body.practica_id, "origen": body.origen})
+    return await _estado(await _sesion(session_id))
+
+
+@router.delete("/sessions/{session_id}/saved/{practica_id}")
+async def quitar_guardada(session_id: str, practica_id: int):
+    s = await _sesion_activa(session_id)
+    await _db.saved_practices_session.delete_many({"session_id": session_id, "practice_id": practica_id})
+    await _db.test_sessions.update_one({"id": session_id}, {"$pull": {"saved_practices": practica_id}})
+    await _log(session_id, s["participant_id"], s["current_task"], "PRACTICE_UNSAVED", "test_explorer",
+               {"practica_id": practica_id})
+    return await _estado(await _sesion(session_id))
+
+
+@router.post("/sessions/{session_id}/apply")
+async def postular(session_id: str, body: PracticaRef):
+    s = await _sesion_activa(session_id)
+    apps = list(s.get("applications", []))
+    if not any(a["practica_id"] == body.practica_id for a in apps):
+        apps.append({"practica_id": body.practica_id, "origen": body.origen or "manual", "timestamp": iso()})
+        await _db.test_sessions.update_one({"id": session_id}, {"$set": {"applications": apps}})
+    await _log(session_id, s["participant_id"], s["current_task"], "APPLICATION_STARTED", "test_explorer",
+               {"practica_id": body.practica_id, "origen": body.origen})
+    return {"postulaciones": apps}
+
+
+# ---------------- validación y avance ----------------
+async def _validar(s: dict) -> Optional[str]:
+    n = s["current_task"]
+    session_id = s["id"]
+    if n == 1:
+        sel = len(s.get("selected_practices", []))
+        if sel != 3:
+            return f"Debes identificar tres prácticas antes de continuar. Actualmente has seleccionado {sel} de 3 oportunidades."
+    if n == 2:
+        usados = await _db.interaction_events.count_documents(
+            {"session_id": session_id, "task_number": 2, "event_type": {"$in": ["SEARCH", "FILTER_APPLIED"]}})
+        if usados == 0:
+            return "Para completar esta tarea debes utilizar al menos un criterio de búsqueda y revisar los resultados obtenidos."
+    if n == 3:
+        vistos = await _db.interaction_events.count_documents(
+            {"session_id": session_id, "task_number": 3, "event_type": "PRACTICE_VIEWED"})
+        if vistos == 0:
+            return "Debes abrir y revisar el detalle de una práctica antes de continuar."
+    if n == 4:
+        guardadas = await _db.saved_practices_session.count_documents({"session_id": session_id})
+        if guardadas == 0:
+            return "Para continuar debes guardar al menos una práctica de interés."
+    if n == 5:
+        if not s.get("applications"):
+            return "Debes iniciar una postulación simulada antes de finalizar la prueba."
+    return None
+
+
+@router.get("/sessions/{session_id}/validate")
+async def validar_tarea(session_id: str):
+    s = await _sesion(session_id)
+    error = await _validar(s)
+    return {"puede_avanzar": error is None, "mensaje": error}
+
+
+@router.post("/sessions/{session_id}/advance")
+async def avanzar(session_id: str):
+    s = await _sesion_activa(session_id)
+    n = s["current_task"]
+    error = await _validar(s)
+    if error:
+        await _db.task_results.update_one({"session_id": session_id, "task_number": n}, {"$inc": {"error_attempts": 1}})
+        await _log(session_id, s["participant_id"], n, "TASK_FAILED_ATTEMPT", "test_runner", {"mensaje": error})
+        raise HTTPException(400, error)
+
+    tarea = await _db.task_results.find_one({"session_id": session_id, "task_number": n}, {"_id": 0})
+    inicio = _parse(tarea.get("start_time")) or now()
+    fin = now()
+    await _db.task_results.update_one({"session_id": session_id, "task_number": n}, {"$set": {
+        "status": "completed", "success": True, "end_time": fin.isoformat(),
+        "duration_seconds": round((fin - inicio).total_seconds()),
+    }})
+    await _log(session_id, s["participant_id"], n, "TASK_COMPLETED", "test_runner", {"task": f"T{n}"})
+
+    if n >= len(TAREAS):
+        await _db.test_sessions.update_one({"id": session_id}, {"$set": {"status": "ready_to_finish", "last_activity": iso()}})
+    else:
+        await _db.test_sessions.update_one({"id": session_id}, {"$set": {"current_task": n + 1, "last_activity": iso()}})
+        await _db.task_results.update_one({"session_id": session_id, "task_number": n + 1},
+                                          {"$set": {"status": "in_progress", "start_time": iso()}})
+    return await _estado(await _sesion(session_id))
+
+
+@router.post("/sessions/{session_id}/finish")
+async def finalizar(session_id: str):
+    s = await _sesion(session_id)
+    if s["completed"]:
+        return await _estado(s)
+    pendientes = await _db.task_results.count_documents({"session_id": session_id, "success": False})
+    if pendientes:
+        raise HTTPException(400, "Debes completar correctamente la tarea actual antes de continuar.")
+    inicio = _parse(s["start_time"])
+    fin = now()
+    await _db.test_sessions.update_one({"id": session_id}, {"$set": {
+        "status": "completed", "completed": True, "end_time": fin.isoformat(),
+        "total_duration_seconds": round((fin - inicio).total_seconds()),
+    }})
+    await _log(session_id, s["participant_id"], len(TAREAS), "TEST_COMPLETED", "test_finish", {})
+    return await _estado(await _sesion(session_id))
+
+
+@router.post("/sessions/{session_id}/abandon")
+async def abandonar(session_id: str):
+    s = await _sesion_activa(session_id)
+    await _db.test_sessions.update_one({"id": session_id}, {"$set": {"status": "abandoned", "end_time": iso()}})
+    await _log(session_id, s["participant_id"], s["current_task"], "TEST_ABANDONED", "test_runner", {})
+    return {"ok": True}
+
+
+# ---------------- panel de investigador ----------------
+def _check_code(code: Optional[str]):
+    esperado = os.environ.get("RESEARCH_ACCESS_CODE")
+    if not code or code != esperado:
+        raise HTTPException(401, "Código de investigador inválido")
+
+
+def _prom(valores):
+    vals = [v for v in valores if v is not None]
+    return round(sum(vals) / len(vals), 1) if vals else 0
+
+
+async def _dataset():
+    sesiones = await _db.test_sessions.find({}, {"_id": 0}).sort("start_time", 1).to_list(2000)
+    tareas = await _db.task_results.find({}, {"_id": 0}).to_list(20000)
+    por_sesion = {}
+    for t in tareas:
+        por_sesion.setdefault(t["session_id"], []).append(t)
+    for v in por_sesion.values():
+        v.sort(key=lambda x: x["task_number"])
+    return sesiones, por_sesion
+
+
+def _resumen(sesiones, por_sesion):
+    completas = [s for s in sesiones if s["completed"]]
+    tareas_todas = [t for s in sesiones for t in por_sesion.get(s["id"], [])]
+    por_tarea = []
+    for t in TAREAS:
+        subset = [x for x in tareas_todas if x["task_number"] == t["numero"]]
+        exitos = [x for x in subset if x["success"]]
+        por_tarea.append({
+            "tarea": t["clave"], "nombre": t["nombre"],
+            "intentos": len(subset),
+            "tiempo_promedio": _prom([x["duration_seconds"] for x in exitos]),
+            "tasa_exito": round(len(exitos) / len(subset) * 100, 1) if subset else 0,
+            "errores_promedio": _prom([x["error_attempts"] for x in subset]),
+            "clics_promedio": _prom([x["clicks_count"] for x in subset]),
+        })
+    return {
+        "participantes": len(sesiones),
+        "completadas": len(completas),
+        "incompletas": len(sesiones) - len(completas),
+        "tiempo_total_promedio": _prom([s["total_duration_seconds"] for s in completas]),
+        "por_tarea": por_tarea,
+    }
+
+
+def _por_version(sesiones, por_sesion, version):
+    subset = [s for s in sesiones if s["version"] == version]
+    tareas = [t for s in subset for t in por_sesion.get(s["id"], [])]
+    completas = [s for s in subset if s["completed"]]
+    tiempos = {}
+    for t in TAREAS:
+        st = [x for x in tareas if x["task_number"] == t["numero"] and x["success"]]
+        tiempos[t["clave"]] = _prom([x["duration_seconds"] for x in st])
+    return {
+        "version": version,
+        "participantes": len(subset),
+        "completadas": len(completas),
+        "tiempo_total_promedio": _prom([s["total_duration_seconds"] for s in completas]),
+        "tiempo_por_tarea": tiempos,
+        "tasa_exito": round(len([t for t in tareas if t["success"]]) / len(tareas) * 100, 1) if tareas else 0,
+        "clics_promedio": _prom([t["clicks_count"] for t in tareas]),
+        "navegaciones_promedio": _prom([t["navigation_count"] for t in tareas]),
+        "errores_promedio": _prom([t["error_attempts"] for t in tareas]),
+        "filtros_promedio": _prom([len(t.get("used_filters", [])) for t in tareas]),
+        "interacciones_recomendacion_promedio": _prom([t.get("recommendation_interactions", 0) for t in tareas]),
+        "guardadas_promedio": _prom([len(s.get("saved_practices", [])) for s in subset]),
+        "postulaciones_promedio": _prom([len(s.get("applications", [])) for s in subset]),
+    }
+
+
+def _tabla(sesiones, por_sesion):
+    filas = []
+    for s in sesiones:
+        tareas = por_sesion.get(s["id"], [])
+        fila = {
+            "participant_id": s["participant_id"], "session_id": s["id"], "version": s["version"],
+            "completada": s["completed"], "estado": s["status"],
+            "inicio": s["start_time"], "fin": s.get("end_time"),
+            "total_segundos": s.get("total_duration_seconds"),
+        }
+        for t in TAREAS:
+            tr = next((x for x in tareas if x["task_number"] == t["numero"]), None)
+            fila[t["clave"]] = tr["duration_seconds"] if tr else None
+        filas.append(fila)
+    return filas
+
+
+@router.get("/results")
+async def resultados(x_research_code: Optional[str] = Header(None)):
+    _check_code(x_research_code)
+    sesiones, por_sesion = await _dataset()
+    return {
+        "resumen": _resumen(sesiones, por_sesion),
+        "comparacion": [_por_version(sesiones, por_sesion, "manual"),
+                        _por_version(sesiones, por_sesion, "predictive")],
+        "participantes": _tabla(sesiones, por_sesion),
+        "tareas": TAREAS,
+    }
+
+
+@router.get("/export/tasks.csv")
+async def export_tasks(code: Optional[str] = None):
+    _check_code(code)
+    sesiones, por_sesion = await _dataset()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["participant_id", "session_id", "version", "task", "success", "duration_seconds",
+                "clicks", "navigation_count", "error_attempts", "filters_used", "recommendations_clicked"])
+    for s in sesiones:
+        for t in por_sesion.get(s["id"], []):
+            w.writerow([s["participant_id"], s["id"], s["version"], f"T{t['task_number']}",
+                        int(bool(t["success"])),
+                        "" if t.get("duration_seconds") is None else t["duration_seconds"],
+                        t.get("clicks_count", 0), t.get("navigation_count", 0),
+                        t.get("error_attempts", 0), "|".join(t.get("used_filters", [])),
+                        t.get("recommendation_interactions", 0)])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=task_results.csv"})
+
+
+@router.get("/export/summary.csv")
+async def export_summary(code: Optional[str] = None):
+    _check_code(code)
+    sesiones, por_sesion = await _dataset()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["participant_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s", "total_s", "completada"])
+    for f in _tabla(sesiones, por_sesion):
+        vals = ["" if f[k] is None else f[k] for k in ("T1", "T2", "T3", "T4", "T5")]
+        w.writerow([f["participant_id"], "Manual" if f["version"] == "manual" else "Predictiva",
+                    *vals,
+                    "" if f["total_segundos"] is None else f["total_segundos"],
+                    int(bool(f["completada"]))])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=resumen_participantes.csv"})
+
+
+@router.get("/export/events.csv")
+async def export_events(code: Optional[str] = None):
+    _check_code(code)
+    evs = await _db.interaction_events.find({}, {"_id": 0}).sort("timestamp", 1).to_list(50000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["session_id", "participant_id", "task_number", "timestamp", "event_type", "screen", "metadata"])
+    for e in evs:
+        w.writerow([e["session_id"], e.get("participant_id", ""), e.get("task_number"), e["timestamp"],
+                    e["event_type"], e.get("screen", ""), str(e.get("metadata", {}))])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=interaction_events.csv"})
+
+
+@router.get("/export/results.json")
+async def export_json(code: Optional[str] = None):
+    _check_code(code)
+    sesiones, por_sesion = await _dataset()
+    evs = await _db.interaction_events.find({}, {"_id": 0}).sort("timestamp", 1).to_list(50000)
+    return {
+        "resumen": _resumen(sesiones, por_sesion),
+        "comparacion": [_por_version(sesiones, por_sesion, "manual"),
+                        _por_version(sesiones, por_sesion, "predictive")],
+        "sesiones": sesiones,
+        "tareas": [t for v in por_sesion.values() for t in v],
+        "eventos": evs,
+    }

@@ -28,6 +28,12 @@ de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
 - Guardar, comparar (máx. 3), postular, feedback, configuración del algoritmo.
 
 ## Implementado (junio 2026)
+- **Modo Prueba / Evaluación Experimental** (`/prueba`): sesiones aisladas por participante
+  (`session_id` + código anónimo P001…), perfil experimental fijo, 5 tareas obligatorias validadas
+  en servidor con mensajes específicos, cronómetro general y por tarea, registro de eventos
+  (`interaction_events`) y postulación simulada. Panel de investigador (`/resultados`, protegido con
+  `RESEARCH_ACCESS_CODE`) con resumen, métricas por tarea, comparación Manual vs Predictiva, tabla
+  por participante y exportación CSV (resumen, por tarea, eventos) y JSON.
 - Panel "Gestionar datos" (`/admin`): alta, edición y baja de prácticas y perfiles desde la UI, con
   recálculo inmediato del recomendador (`reload_cache`) y limpieza en cascada al eliminar.
 - 18 prácticas (8 del CSV original + 10 adicionales de informática) y 3 perfiles seedeados.

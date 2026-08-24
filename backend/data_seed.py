@@ -219,3 +219,26 @@ PERFILES = [
         "preferencias": {"modalidad": "Presencial o remoto parcial", "duracion_min_max_meses": "2-4", "exposicion_infra": True},
     },
 ]
+
+
+PERFIL_PRUEBA = {
+    "id": 0,
+    "nombre": "Estudiante de Prueba",
+    "programa": "Ingeniería en Informática",
+    "mencion": "UX/UI Developer",
+    "ano": "Estudiante universitario",
+    "especialidad": "UX/UI y Desarrollo Front-end",
+    "habilidades": [
+        "Figma", "React.js", "JavaScript", "Python", "UX/UI",
+        "Prototipado", "HTML/CSS", "Accesibilidad",
+    ],
+    "intereses": [
+        "Diseño de interfaces", "Desarrollo Front-end", "Experiencia de usuario",
+        "Desarrollo de software", "Inteligencia artificial",
+    ],
+    "preferencias": {
+        "modalidad": "Remoto, Híbrido o Presencial",
+        "duracion_min_max_meses": "3-6",
+        "ciudades": ["Santiago de Chile", "Valparaíso", "Viña del Mar", "Rancagua"],
+    },
+}

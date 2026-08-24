@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { GraduationCap, Search, Bookmark, Columns3, Send, User, SlidersHorizontal, Settings } from "lucide-react";
+import { GraduationCap, Search, Bookmark, Columns3, Send, User, SlidersHorizontal, Settings, ClipboardList, BarChart3 } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/context/AppContext";
 import {
@@ -14,6 +14,8 @@ const links = [
   { to: "/postulaciones", label: "Mis Postulaciones", icon: Send, id: "nav-postulaciones" },
   { to: "/perfil", label: "Perfil", icon: User, id: "nav-perfil" },
   { to: "/admin", label: "Gestionar datos", icon: Settings, id: "nav-admin" },
+  { to: "/prueba", label: "Modo Prueba", icon: ClipboardList, id: "nav-prueba" },
+  { to: "/resultados", label: "Resultados", icon: BarChart3, id: "nav-resultados" },
 ];
 
 export const TopNav = () => {

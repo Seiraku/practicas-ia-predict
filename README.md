@@ -100,6 +100,39 @@ postulaciones. Siempre debe quedar al menos una práctica y un perfil.
 - Vista *Perfil → Registro experimental* muestra los mismos datos en la interfaz.
 - Directo en MongoDB: `db.interacciones_usuario.find({usuario_id: 1})`.
 
+## Modo Prueba (Evaluación Experimental)
+
+Ruta del participante: **`/prueba`** · Panel del investigador: **`/resultados`**
+(código de acceso en `backend/.env` → `RESEARCH_ACCESS_CODE`).
+
+- Cada participante obtiene una **sesión aislada** (`session_id` UUID) con código anónimo
+  autogenerado `P001`, `P002`, … (o uno ingresado por el investigador). Nada se comparte entre
+  participantes: seleccionadas, guardadas, postulaciones, progreso y tiempos viven en la sesión.
+- La sesión se guarda en `localStorage`, por lo que el participante puede cerrar el navegador y
+  continuar la misma sesión.
+- Versión asignada al inicio (`manual` o `predictive`, con balanceo automático) y fija durante toda
+  la prueba. El perfil académico es fijo (`Estudiante de Prueba`, no editable).
+- **5 tareas obligatorias** con validación en el servidor; el botón "Siguiente tarea" solo avanza si
+  se cumple la condición, y cada intento fallido se registra (`error_attempts` +
+  evento `TASK_FAILED_ATTEMPT`) con el mensaje específico de lo que falta.
+- Cronómetro general + cronómetro por tarea (`start_time`, `end_time`, `duration_seconds`),
+  calculados en el backend en segundos.
+- Eventos registrados: `PAGE_VIEW, SEARCH, FILTER_APPLIED, FILTER_REMOVED, RECOMMENDATION_VIEWED,
+  RECOMMENDATION_CLICKED, AI_EXPLANATION_VIEWED, TRANSPARENCY_VIEWED, PRACTICE_SELECTED,
+  PRACTICE_VIEWED, PRACTICE_SAVED, APPLICATION_STARTED, TASK_COMPLETED, TASK_FAILED_ATTEMPT,
+  NAVIGATION_BACK, TEST_COMPLETED, TEST_ABANDONED`.
+- Colecciones: `test_sessions`, `task_results`, `interaction_events`, `saved_practices_session`.
+- Panel de resultados: resumen general, métricas por tarea, comparación Manual vs Predictiva y tabla
+  por participante (P001 · Manual · T1…T5 · total). Descargas: **CSV resumen por participante**,
+  **CSV por tarea**, **CSV de eventos** y **JSON completo**.
+
+API del modo prueba: `POST /api/test/sessions`, `GET /api/test/sessions/{id}`,
+`POST /api/test/sessions/{id}/events`, `GET /api/test/sessions/{id}/practices`,
+`GET /api/test/sessions/{id}/practices/{pid}`, `POST .../select`, `POST .../saved`,
+`DELETE .../saved/{pid}`, `POST .../apply`, `GET .../validate`, `POST .../advance`,
+`POST .../finish`, `POST .../abandon`, `GET /api/test/results` (header `x-research-code`),
+`GET /api/test/export/{summary|tasks|events}.csv?code=`, `GET /api/test/export/results.json?code=`.
+
 ## API principal
 
 `GET /api/profiles` · `GET /api/practices` · `GET /api/practices/{id}` ·

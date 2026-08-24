@@ -1,0 +1,216 @@
+import { useEffect, useState } from "react";
+import { GraduationCap, ClipboardList, Timer, CheckCircle2 } from "lucide-react";
+import { toast } from "sonner";
+import { avanzar, crearSesion, finalizar, obtenerSesion, registrarEvento } from "@/lib/testApi";
+import { TestBar } from "@/components/test/TestBar";
+import { TestExplorer } from "@/components/test/TestExplorer";
+
+const STORAGE_KEY = "uniprac_test_session";
+const fmt = (s) => `${Math.floor((s || 0) / 60)} min ${String((s || 0) % 60).padStart(2, "0")} s`;
+
+export default function Prueba() {
+  const [estado, setEstado] = useState(null);
+  const [codigo, setCodigo] = useState("");
+  const [version, setVersion] = useState("auto");
+  const [mensaje, setMensaje] = useState(null);
+  const [cargando, setCargando] = useState(false);
+
+  useEffect(() => {
+    const id = localStorage.getItem(STORAGE_KEY);
+    if (id) {
+      obtenerSesion(id)
+        .then(setEstado)
+        .catch(() => localStorage.removeItem(STORAGE_KEY));
+    }
+  }, []);
+
+  const refrescar = async () => {
+    const e = await obtenerSesion(estado.sesion.id);
+    setEstado(e);
+    return e;
+  };
+
+  const comenzar = async () => {
+    setCargando(true);
+    try {
+      const e = await crearSesion({
+        participant_id: codigo.trim() || undefined,
+        version: version === "auto" ? undefined : version,
+      });
+      localStorage.setItem(STORAGE_KEY, e.sesion.id);
+      setEstado(e);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const siguiente = async () => {
+    setCargando(true);
+    setMensaje(null);
+    try {
+      if (estado.sesion.status === "ready_to_finish") {
+        const e = await finalizar(estado.sesion.id);
+        setEstado(e);
+      } else {
+        const e = await avanzar(estado.sesion.id);
+        setEstado(e);
+      }
+    } catch (err) {
+      const detalle = err?.response?.data?.detail || "Debes completar correctamente la tarea actual antes de continuar.";
+      setMensaje(detalle);
+      toast.error(detalle);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const nuevaSesion = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setEstado(null);
+    setMensaje(null);
+    setCodigo("");
+  };
+
+  // ---------- pantalla inicial ----------
+  if (!estado) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-700 text-white">
+            <GraduationCap size={20} strokeWidth={1.8} />
+          </span>
+          <h1 className="mt-6 font-heading text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl" data-testid="test-intro-title">
+            Prueba de Usabilidad
+          </h1>
+          <p className="mt-5 text-base leading-relaxed text-slate-600">
+            Durante esta prueba deberás realizar una serie de actividades relacionadas con la búsqueda de
+            prácticas profesionales. Lee cuidadosamente las instrucciones de cada tarea y complétala antes de
+            continuar. El sistema registrará automáticamente el tiempo y algunas acciones realizadas durante
+            la interacción.
+          </p>
+
+          <ul className="mt-8 space-y-3">
+            {[
+              [ClipboardList, "Realizarás 5 tareas guiadas, una después de la otra."],
+              [Timer, "El tiempo de cada tarea y el tiempo total se registran automáticamente."],
+              [CheckCircle2, "No existen respuestas correctas o incorrectas fuera de las instrucciones de cada tarea."],
+            ].map(([Icon, texto]) => (
+              <li key={texto} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                <Icon size={18} className="mt-0.5 shrink-0 text-blue-700" strokeWidth={1.7} />
+                <span className="text-sm leading-relaxed text-slate-700">{texto}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-8 grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
+                Código de participante (opcional)
+              </span>
+              <input
+                data-testid="participant-code-input"
+                value={codigo}
+                onChange={(e) => setCodigo(e.target.value)}
+                placeholder="Ej: P001 (se genera automáticamente si lo dejas vacío)"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition-colors duration-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">Versión del sistema</span>
+              <select
+                data-testid="version-select"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition-colors duration-200 focus:border-blue-600"
+              >
+                <option value="auto">Asignación automática equilibrada</option>
+                <option value="manual">Manual (tradicional)</option>
+                <option value="predictive">Predictiva (IA)</option>
+              </select>
+            </label>
+          </div>
+
+          <button
+            data-testid="start-test-btn"
+            onClick={comenzar}
+            disabled={cargando}
+            className="mt-8 w-full rounded-full bg-blue-700 px-8 py-4 text-base font-semibold text-white transition-colors duration-200 hover:bg-blue-800 disabled:bg-slate-300"
+          >
+            Comenzar prueba
+          </button>
+          <p className="mt-4 text-xs text-slate-500">
+            No se solicita información personal. El perfil académico utilizado durante la prueba es fijo
+            (Estudiante de Prueba · Ingeniería en Informática · UX/UI Developer) y no puede modificarse.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- pantalla final ----------
+  if (estado.sesion.completed) {
+    const total = estado.sesion.total_duration_seconds;
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <div className="mx-auto max-w-2xl px-4 py-20 sm:px-6" data-testid="test-completed">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white">
+            <CheckCircle2 size={22} />
+          </span>
+          <h1 className="mt-6 font-heading text-4xl font-bold tracking-tight text-slate-900">Prueba completada</h1>
+          <p className="mt-4 text-base leading-relaxed text-slate-600">
+            Has completado todas las actividades de la prueba. Gracias por tu participación.
+          </p>
+          <div className="mt-8 grid gap-4 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="text-xs uppercase tracking-wide text-slate-500">Tareas completadas</p>
+              <p className="mt-1 font-heading text-2xl font-semibold text-slate-900">5 de 5</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="text-xs uppercase tracking-wide text-slate-500">Tiempo total</p>
+              <p className="mt-1 font-heading text-2xl font-semibold text-slate-900" data-testid="final-total-time">{fmt(total)}</p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="text-xs uppercase tracking-wide text-slate-500">Participante</p>
+              <p className="mt-1 font-heading text-2xl font-semibold text-slate-900">{estado.sesion.participant_id}</p>
+            </div>
+          </div>
+          <button
+            data-testid="new-session-btn"
+            onClick={nuevaSesion}
+            className="mt-8 rounded-full bg-blue-700 px-6 py-3 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
+          >
+            Finalizar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- prueba en curso ----------
+  return (
+    <div className="min-h-screen bg-slate-50" data-testid="test-runner">
+      <TestBar
+        estado={estado}
+        definicion={estado.tareas_definicion}
+        onSiguiente={siguiente}
+        mensaje={mensaje}
+        cargando={cargando}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <TestExplorer estado={estado} onEstado={refrescar} />
+      </main>
+      <footer className="border-t border-slate-200 bg-white py-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 text-xs text-slate-500 sm:px-6">
+          <span>Sesión {estado.sesion.id.slice(0, 8)} · perfil experimental fijo</span>
+          <button
+            data-testid="log-inactivity"
+            onClick={() => registrarEvento(estado.sesion.id, "PAGE_VIEW", "test_runner", { accion: "ping" })}
+            className="hidden"
+          >
+            ping
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
