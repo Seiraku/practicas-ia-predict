@@ -8,7 +8,11 @@ import requests
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://practicas-ia-predict.preview.emergentagent.com').rstrip('/')
 API = f"{BASE_URL}/api"
-RESEARCH_CODE = "uniprac2026"
+RESEARCH_CODE = os.environ.get(
+    "RESEARCH_ACCESS_CODE",
+    next((l.split("=", 1)[1].strip().strip('"') for l in open("/app/backend/.env")
+          if l.startswith("RESEARCH_ACCESS_CODE")), ""),
+)
 
 
 def _new(version=None, participant_id=None):
