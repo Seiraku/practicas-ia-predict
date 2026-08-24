@@ -23,7 +23,20 @@ app = FastAPI(title="UniPrácticas AI")
 api = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
 
-recomendador = Recomendador(PRACTICAS)
+PRACTICAS_CACHE = [dict(p) for p in PRACTICAS]
+PERFILES_CACHE = [dict(p) for p in PERFILES]
+recomendador = Recomendador(PRACTICAS_CACHE)
+
+
+async def reload_cache():
+    global PRACTICAS_CACHE, PERFILES_CACHE, recomendador
+    pr = await db.practicas.find({}, {"_id": 0}).sort("id", 1).to_list(1000)
+    pe = await db.perfiles.find({}, {"_id": 0}).sort("id", 1).to_list(1000)
+    if pr:
+        PRACTICAS_CACHE = pr
+    if pe:
+        PERFILES_CACHE = pe
+    recomendador = Recomendador(PRACTICAS_CACHE)
 
 TIPOS_INTERACCION = {
     "search", "view_detail", "save", "unsave", "compare", "uncompare", "apply",
@@ -68,6 +81,32 @@ class Config(BaseModel):
     personalizacion: bool = True
 
 
+class PracticaIn(BaseModel):
+    titulo: str
+    empresa: str
+    ciudad: str
+    modalidad: str
+    duracion_meses: int = Field(3, ge=1, le=24)
+    requisitos_clave: str
+    beneficios: str = ""
+    por_que_interesa: str = ""
+    tipo_practica: str
+    descripcion: str = ""
+    responsabilidades: List[str] = []
+
+
+class PerfilIn(BaseModel):
+    nombre: str
+    programa: str = "Ingeniería en Informática"
+    mencion: str = ""
+    ano: str = "3"
+    especialidad: str
+    habilidades: List[str] = []
+    intereses: List[str] = []
+    modalidad_preferida: str = ""
+    duracion_min_max_meses: str = "3-6"
+
+
 async def log_interaccion(usuario_id: int, tipo: str, modo: str, practica_id=None, detalle=None):
     doc = {
         "id": str(uuid.uuid4()), "usuario_id": usuario_id, "practica_id": practica_id,
@@ -92,14 +131,14 @@ async def get_config(usuario_id: int) -> dict:
 
 
 def perfil_por_id(usuario_id: int) -> dict:
-    for p in PERFILES:
+    for p in PERFILES_CACHE:
         if p["id"] == usuario_id:
             return p
     raise HTTPException(404, "Perfil no encontrado")
 
 
 def practica_por_id(pid: int) -> dict:
-    for p in PRACTICAS:
+    for p in PRACTICAS_CACHE:
         if p["id"] == pid:
             return p
     raise HTTPException(404, "Práctica no encontrada")
@@ -113,7 +152,7 @@ async def root():
 
 @api.get("/profiles")
 async def profiles():
-    return PERFILES
+    return PERFILES_CACHE
 
 
 @api.get("/facets")
@@ -122,7 +161,7 @@ async def facets():
         "ciudades": ["Santiago de Chile", "Valparaíso", "Viña del Mar", "Rancagua"],
         "modalidades": ["Presencial", "Híbrido", "Remoto", "Remoto parcial"],
         "duraciones": ["1-3", "4-6", "6+"],
-        "tipos": sorted({p["tipo_practica"] for p in PRACTICAS}),
+        "tipos": sorted({p["tipo_practica"] for p in PRACTICAS_CACHE}),
     }
 
 
@@ -132,7 +171,7 @@ async def practices(q: Optional[str] = None, ciudad: Optional[str] = None,
                     tipo_practica: Optional[str] = None):
     filtros = {"q": q, "ciudad": ciudad, "modalidad": modalidad, "duracion": duracion,
                "tipo_practica": tipo_practica}
-    res = [p for p in PRACTICAS if _pasa_filtros(p, filtros)]
+    res = [p for p in PRACTICAS_CACHE if _pasa_filtros(p, filtros)]
     return sorted(res, key=lambda p: p["id"])
 
 
@@ -215,8 +254,9 @@ async def _list_items(coleccion: str, usuario_id: int):
     docs = await db[coleccion].find({"usuario_id": usuario_id}, {"_id": 0}).sort("fecha", 1).to_list(500)
     out = []
     for d in docs:
-        p = practica_por_id(d["practica_id"])
-        out.append({**d, "practica": p})
+        p = next((x for x in PRACTICAS_CACHE if x["id"] == d["practica_id"]), None)
+        if p:
+            out.append({**d, "practica": p})
     return out
 
 
@@ -329,6 +369,86 @@ async def reset_usuario(usuario_id: int):
     return {"ok": True}
 
 
+# ---------------- Administración de prácticas y perfiles ----------------
+def _duracion_texto(meses: int) -> str:
+    return f"{meses} mes" if meses == 1 else f"{meses} meses"
+
+
+@api.post("/admin/practices")
+async def crear_practica(body: PracticaIn):
+    nuevo_id = max([p["id"] for p in PRACTICAS_CACHE], default=0) + 1
+    doc = body.model_dump()
+    doc["id"] = nuevo_id
+    doc["duracion"] = _duracion_texto(body.duracion_meses)
+    await db.practicas.insert_one(dict(doc))
+    await reload_cache()
+    return doc
+
+
+@api.put("/admin/practices/{practica_id}")
+async def editar_practica(practica_id: int, body: PracticaIn):
+    practica_por_id(practica_id)
+    doc = body.model_dump()
+    doc["duracion"] = _duracion_texto(body.duracion_meses)
+    await db.practicas.update_one({"id": practica_id}, {"$set": doc})
+    await reload_cache()
+    return {**doc, "id": practica_id}
+
+
+@api.delete("/admin/practices/{practica_id}")
+async def borrar_practica(practica_id: int):
+    practica_por_id(practica_id)
+    if len(PRACTICAS_CACHE) <= 1:
+        raise HTTPException(400, "Debe existir al menos una práctica")
+    await db.practicas.delete_one({"id": practica_id})
+    for col in ("guardadas", "comparaciones", "postulaciones"):
+        await db[col].delete_many({"practica_id": practica_id})
+    await reload_cache()
+    return {"ok": True}
+
+
+@api.post("/admin/profiles")
+async def crear_perfil(body: PerfilIn):
+    nuevo_id = max([p["id"] for p in PERFILES_CACHE], default=0) + 1
+    doc = _perfil_doc(body)
+    doc["id"] = nuevo_id
+    await db.perfiles.insert_one(dict(doc))
+    await reload_cache()
+    return doc
+
+
+@api.put("/admin/profiles/{perfil_id}")
+async def editar_perfil(perfil_id: int, body: PerfilIn):
+    perfil_por_id(perfil_id)
+    doc = _perfil_doc(body)
+    await db.perfiles.update_one({"id": perfil_id}, {"$set": doc})
+    await reload_cache()
+    return {**doc, "id": perfil_id}
+
+
+@api.delete("/admin/profiles/{perfil_id}")
+async def borrar_perfil(perfil_id: int):
+    perfil_por_id(perfil_id)
+    if len(PERFILES_CACHE) <= 1:
+        raise HTTPException(400, "Debe existir al menos un perfil")
+    await db.perfiles.delete_one({"id": perfil_id})
+    for col in ("interacciones_usuario", "guardadas", "comparaciones", "postulaciones", "config_usuario"):
+        await db[col].delete_many({"usuario_id": perfil_id})
+    await reload_cache()
+    return {"ok": True}
+
+
+def _perfil_doc(body: PerfilIn) -> dict:
+    d = body.model_dump()
+    d.pop("modalidad_preferida", None)
+    d.pop("duracion_min_max_meses", None)
+    d["preferencias"] = {
+        "modalidad": body.modalidad_preferida,
+        "duracion_min_max_meses": body.duracion_min_max_meses,
+    }
+    return d
+
+
 app.include_router(api)
 app.add_middleware(
     CORSMiddleware,
@@ -346,6 +466,7 @@ async def seed():
     if await db.perfiles.count_documents({}) == 0:
         await db.perfiles.insert_many([dict(p) for p in PERFILES])
     await db.interacciones_usuario.create_index("usuario_id")
+    await reload_cache()
 
 
 @app.on_event("shutdown")

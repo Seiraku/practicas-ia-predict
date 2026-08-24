@@ -19,7 +19,7 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     api.get("/profiles").then((r) => setPerfiles(r.data));
-  }, []);
+  }, [version]);
 
   const refresh = useCallback(async () => {
     const [g, c, p, s] = await Promise.all([

@@ -73,14 +73,25 @@ Perfil 3 — Infraestructura/DevOps). Cada perfil tiene su propio historial de i
 
 ## 7. Cómo agregar nuevas prácticas
 
-Agrega un diccionario a `PRACTICAS` en `backend/data_seed.py` (con `id`, `duracion_meses`,
-`descripcion` y `responsabilidades`) y reinicia el backend. Para recargar la colección:
-`db.practicas.drop()` en MongoDB antes de reiniciar.
+Opción recomendada: **barra superior → Gestionar datos → pestaña Prácticas → Nueva práctica**
+(crear, editar y eliminar desde la interfaz; el recomendador se recalcula al guardar).
+
+También puedes agregar un diccionario a `PRACTICAS` en `backend/data_seed.py` (con `id`,
+`duracion_meses`, `descripcion` y `responsabilidades`) y reiniciar el backend con la colección
+`practicas` vacía (`db.practicas.drop()`).
+
+API: `POST /api/admin/practices`, `PUT /api/admin/practices/{id}`, `DELETE /api/admin/practices/{id}`.
 
 ## 8. Cómo agregar nuevos perfiles
 
-Agrega una entrada a `PERFILES` en `backend/data_seed.py` con el mismo esquema
-(`habilidades`, `intereses`, `preferencias`) y reinicia el backend.
+Opción recomendada: **Gestionar datos → pestaña Perfiles → Nuevo perfil** (habilidades e intereses
+separados por comas; duración preferida con formato `3-6`).
+
+También puedes agregar una entrada a `PERFILES` en `backend/data_seed.py`.
+
+API: `POST /api/admin/profiles`, `PUT /api/admin/profiles/{id}`, `DELETE /api/admin/profiles/{id}`.
+Al eliminar un perfil se borra también su historial de interacciones, guardadas, comparaciones y
+postulaciones. Siempre debe quedar al menos una práctica y un perfil.
 
 ## 9. Cómo consultar las interacciones registradas
 

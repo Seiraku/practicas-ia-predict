@@ -28,6 +28,8 @@ de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
 - Guardar, comparar (máx. 3), postular, feedback, configuración del algoritmo.
 
 ## Implementado (junio 2026)
+- Panel "Gestionar datos" (`/admin`): alta, edición y baja de prácticas y perfiles desde la UI, con
+  recálculo inmediato del recomendador (`reload_cache`) y limpieza en cascada al eliminar.
 - 18 prácticas (8 del CSV original + 10 adicionales de informática) y 3 perfiles seedeados.
 - Dashboard con bienvenida, resumen de perfil, KPIs y "Recomendaciones para ti".
 - Explorar con pestañas Manual | Predictivas, buscador y 4 filtros funcionales.
@@ -44,11 +46,10 @@ de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
 ## Backlog priorizado
 - P1: exportar interacciones a CSV para el análisis del experimento.
 - P1: cronómetro por tarea (éxito/fracaso y tiempo de realización por tarea experimental).
-- P2: panel de administración para agregar prácticas y perfiles desde la UI.
 - P2: modo oscuro y versión móvil optimizada.
 - P2: estados de postulación editables (en revisión, entrevista, cerrada).
 
 ## Próximas tareas
 1. Exportación CSV/JSON de `interacciones_usuario` por perfil y modo.
 2. Registro de tareas experimentales con inicio/fin y resultado.
-3. CRUD de prácticas desde la interfaz.
+3. Estados de postulación editables.

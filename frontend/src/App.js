@@ -10,6 +10,7 @@ import Guardadas from "@/pages/Guardadas";
 import Comparar from "@/pages/Comparar";
 import Postulaciones from "@/pages/Postulaciones";
 import Perfil from "@/pages/Perfil";
+import Admin from "@/pages/Admin";
 
 function App() {
   return (
@@ -26,6 +27,7 @@ function App() {
               <Route path="/comparar" element={<Comparar />} />
               <Route path="/postulaciones" element={<Postulaciones />} />
               <Route path="/perfil" element={<Perfil />} />
+              <Route path="/admin" element={<Admin />} />
             </Routes>
           </main>
           <footer className="border-t border-slate-200 bg-white py-8">
