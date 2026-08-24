@@ -257,13 +257,17 @@ class TestExports:
         r = requests.get(f"{API}/test/export/summary.csv?code={RESEARCH_CODE}")
         assert r.status_code == 200
         rows = list(csv.reader(io.StringIO(r.text)))
-        assert rows[0] == ["participant_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s", "total_s", "completada"]
+        assert rows[0] == ["participant_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s", "total_s",
+                           "total_activo_s", "inactividad_s", "completada"]
         assert len(rows) >= 2  # at least one participant
 
     def test_tasks_csv(self):
         r = requests.get(f"{API}/test/export/tasks.csv?code={RESEARCH_CODE}")
         assert r.status_code == 200
-        assert "participant_id" in r.text.split("\n")[0]
+        header = r.text.split("\n")[0]
+        assert "participant_id" in header
+        for col in ("active_seconds", "inactive_seconds", "inactivity_pauses"):
+            assert col in header, f"{col} missing in tasks.csv header"
 
     def test_events_csv(self):
         r = requests.get(f"{API}/test/export/events.csv?code={RESEARCH_CODE}")
@@ -285,3 +289,185 @@ class TestRegression:
         r = requests.get(f"{API}/profiles")
         assert r.status_code == 200
         assert len(r.json()) == 3
+
+
+# ---------------- Timeline + Inactividad ----------------
+from datetime import datetime, timezone, timedelta
+from pymongo import MongoClient
+from dotenv import load_dotenv
+
+load_dotenv("/app/backend/.env")
+_MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+_DB_NAME = os.environ.get("DB_NAME", "test_database")
+_mongo = MongoClient(_MONGO_URL)[_DB_NAME]
+
+
+def _age_session(session_id: str, seconds_ago: int = 300):
+    """Move last_activity backwards to simulate inactivity."""
+    old = (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
+    _mongo.test_sessions.update_one({"id": session_id}, {"$set": {"last_activity": old}})
+
+
+class TestTimelineAuth:
+    def test_timeline_no_code_401(self):
+        st = _new(version="manual")
+        r = requests.get(f"{API}/test/sessions/{st['sesion']['id']}/timeline")
+        assert r.status_code == 401
+
+    def test_timeline_wrong_code_401(self):
+        st = _new(version="manual")
+        r = requests.get(f"{API}/test/sessions/{st['sesion']['id']}/timeline",
+                        headers={"x-research-code": "nope"})
+        assert r.status_code == 401
+
+    def test_timeline_valid_code_shape(self):
+        st = _new(version="manual", participant_id="TEST_TL1")
+        sid = st["sesion"]["id"]
+        # emit some events
+        requests.post(f"{API}/test/sessions/{sid}/select", json={"practica_id": 1})
+        requests.post(f"{API}/test/sessions/{sid}/events",
+                      json={"event_type": "FILTER_APPLIED", "metadata": {"filter": "ciudad", "value": "Santiago"}})
+        r = requests.get(f"{API}/test/sessions/{sid}/timeline",
+                        headers={"x-research-code": RESEARCH_CODE})
+        assert r.status_code == 200
+        data = r.json()
+        assert "sesion" in data and "tareas" in data and "pasos" in data
+        assert "total_eventos" in data and "pausas" in data and "umbral_inactividad" in data
+        assert data["umbral_inactividad"] == 120
+        assert data["total_eventos"] == len(data["pasos"])
+        assert data["total_eventos"] >= 3  # SESSION_STARTED + PRACTICE_SELECTED + FILTER_APPLIED
+        # chronological order
+        stamps = [p["timestamp"] for p in data["pasos"]]
+        assert stamps == sorted(stamps)
+        # step fields
+        for p in data["pasos"]:
+            assert "segundo_relativo" in p and "delta_segundos" in p and "es_inactividad" in p
+        # first event is SESSION_STARTED
+        assert data["pasos"][0]["event_type"] == "SESSION_STARTED"
+        # No pausas yet
+        assert data["pausas"] == []
+        # tareas has 5
+        assert len(data["tareas"]) == 5
+
+
+class TestInactivityDetection:
+    def test_heartbeat_no_pause(self):
+        st = _new(version="manual")
+        sid = st["sesion"]["id"]
+        r = requests.post(f"{API}/test/sessions/{sid}/heartbeat")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["ok"] is True
+        assert data["inactividad_detectada"] is None
+        assert data["umbral_segundos"] == 120
+
+    def test_heartbeat_detects_pause(self):
+        st = _new(version="manual", participant_id="TEST_INA1")
+        sid = st["sesion"]["id"]
+        _age_session(sid, 300)
+        r = requests.post(f"{API}/test/sessions/{sid}/heartbeat")
+        assert r.status_code == 200
+        data = r.json()
+        gap = data["inactividad_detectada"]
+        assert isinstance(gap, int) and gap >= 120
+        # Session now has inactive_seconds >= gap
+        s = requests.get(f"{API}/test/sessions/{sid}").json()["sesion"]
+        assert s["inactive_seconds"] >= gap
+
+    def test_pause_not_double_counted(self):
+        st = _new(version="manual", participant_id="TEST_INA2")
+        sid = st["sesion"]["id"]
+        _age_session(sid, 300)
+        r1 = requests.post(f"{API}/test/sessions/{sid}/heartbeat").json()
+        first_gap = r1["inactividad_detectada"]
+        assert first_gap is not None and first_gap >= 120
+        # Immediate second heartbeat: last_activity was reset, so no new pause
+        r2 = requests.post(f"{API}/test/sessions/{sid}/heartbeat").json()
+        assert r2["inactividad_detectada"] is None
+        # inactive_seconds should not have grown much (only first pause)
+        s = requests.get(f"{API}/test/sessions/{sid}").json()["sesion"]
+        # tolerate the small delta between heartbeats
+        assert s["inactive_seconds"] <= first_gap + 5
+
+    def test_inactivity_via_events_endpoint(self):
+        st = _new(version="manual", participant_id="TEST_INA3")
+        sid = st["sesion"]["id"]
+        _age_session(sid, 250)
+        r = requests.post(f"{API}/test/sessions/{sid}/events",
+                          json={"event_type": "CLICK", "metadata": {}}).json()
+        assert r["ok"] is True
+        assert isinstance(r["inactividad_detectada"], int) and r["inactividad_detectada"] >= 120
+        # task_results has inactivity_pauses incremented
+        s = requests.get(f"{API}/test/sessions/{sid}").json()
+        t1 = s["tareas"][0]
+        assert t1["inactivity_pauses"] >= 1
+        assert t1["inactive_seconds"] >= 120
+
+    def test_timeline_shows_inactivity_step(self):
+        st = _new(version="manual", participant_id="TEST_INA4")
+        sid = st["sesion"]["id"]
+        _age_session(sid, 200)
+        requests.post(f"{API}/test/sessions/{sid}/heartbeat")
+        tl = requests.get(f"{API}/test/sessions/{sid}/timeline",
+                          headers={"x-research-code": RESEARCH_CODE}).json()
+        assert len(tl["pausas"]) >= 1
+        pause = tl["pausas"][0]
+        assert pause["event_type"] == "INACTIVITY_DETECTED"
+        assert pause["es_inactividad"] is True
+        assert pause["metadata"]["seconds"] >= 120
+
+
+class TestActiveSecondsAndMetrics:
+    def _run_full(self, aging=False):
+        st = _new(version="manual", participant_id="TEST_ACT1" if not aging else "TEST_ACT2")
+        sid = st["sesion"]["id"]
+        for pid in [1, 2, 3]:
+            requests.post(f"{API}/test/sessions/{sid}/select", json={"practica_id": pid})
+        if aging:
+            _age_session(sid, 200)
+        requests.post(f"{API}/test/sessions/{sid}/advance")
+        requests.post(f"{API}/test/sessions/{sid}/events",
+                      json={"event_type": "SEARCH", "metadata": {"q": "x"}})
+        requests.post(f"{API}/test/sessions/{sid}/advance")
+        requests.post(f"{API}/test/sessions/{sid}/events",
+                      json={"event_type": "PRACTICE_VIEWED", "metadata": {"practica_id": 1}})
+        requests.post(f"{API}/test/sessions/{sid}/advance")
+        requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": 2})
+        requests.post(f"{API}/test/sessions/{sid}/advance")
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 3})
+        requests.post(f"{API}/test/sessions/{sid}/advance")
+        r = requests.post(f"{API}/test/sessions/{sid}/finish")
+        assert r.status_code == 200
+        return r.json()
+
+    def test_active_seconds_never_negative(self):
+        data = self._run_full(aging=True)
+        s = data["sesion"]
+        assert s["total_duration_seconds"] is not None
+        assert s["total_active_seconds"] is not None
+        assert s["total_active_seconds"] >= 0
+        for t in data["tareas"]:
+            assert t["duration_seconds"] is not None
+            # active_seconds set on completion
+            assert t.get("active_seconds") is not None
+            assert t["active_seconds"] >= 0
+            assert t["active_seconds"] <= t["duration_seconds"]
+
+    def test_results_has_new_metrics(self):
+        # ensure at least one completed session exists
+        self._run_full(aging=False)
+        r = requests.get(f"{API}/test/results", headers={"x-research-code": RESEARCH_CODE})
+        assert r.status_code == 200
+        data = r.json()
+        assert "tiempo_activo_promedio" in data["resumen"]
+        for pt in data["resumen"]["por_tarea"]:
+            assert "tiempo_activo_promedio" in pt
+            assert "inactividad_promedio" in pt
+        for c in data["comparacion"]:
+            assert "tiempo_activo_total_promedio" in c
+            assert "inactividad_promedio" in c
+        # participantes rows
+        assert len(data["participantes"]) >= 1
+        p0 = data["participantes"][0]
+        for key in ("total_activo_segundos", "inactividad_segundos", "session_id"):
+            assert key in p0

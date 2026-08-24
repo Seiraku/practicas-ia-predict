@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { testApi, EXPORT_BASE } from "@/lib/testApi";
-import { Download, Lock, RefreshCw } from "lucide-react";
+import { testApi, EXPORT_BASE, recorrido } from "@/lib/testApi";
+import { Download, Lock, RefreshCw, ArrowLeft, Activity, PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 
 const NOMBRE_VERSION = { manual: "Manual", predictive: "Predictiva" };
@@ -26,6 +26,16 @@ export default function Resultados() {
   const [codigo, setCodigo] = useState("");
   const [data, setData] = useState(null);
   const [cargando, setCargando] = useState(false);
+  const [sesion, setSesion] = useState(null);
+
+  const abrirSesion = async (sessionId) => {
+    try {
+      setSesion(await recorrido(sessionId, codigo));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (e) {
+      toast.error("No se pudo cargar el recorrido de la sesión");
+    }
+  };
 
   const cargar = async (cod = codigo) => {
     setCargando(true);
@@ -77,6 +87,91 @@ export default function Resultados() {
   }
 
   const { resumen, comparacion, participantes } = data;
+
+  if (sesion) {
+    const s = sesion.sesion;
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <div className="mx-auto max-w-6xl space-y-8 px-4 py-12 sm:px-6" data-testid="session-timeline-page">
+          <button
+            data-testid="back-to-results"
+            onClick={() => setSesion(null)}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-700 hover:text-blue-800"
+          >
+            <ArrowLeft size={15} /> Volver al panel
+          </button>
+
+          <div>
+            <h1 className="font-heading text-4xl font-bold tracking-tight text-slate-900">
+              Recorrido de {s.participant_id}
+            </h1>
+            <p className="mt-2 text-base text-slate-600">
+              Versión {NOMBRE_VERSION[s.version]} · sesión {s.id.slice(0, 8)} · {sesion.total_eventos} eventos ·
+              umbral de inactividad {sesion.umbral_inactividad} s
+            </p>
+          </div>
+
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ["Tiempo total", `${s.total_duration_seconds ?? "—"} s`],
+              ["Tiempo activo", `${s.total_active_seconds ?? "—"} s`],
+              ["Inactividad", `${s.inactive_seconds ?? 0} s`],
+              ["Pausas detectadas", sesion.pausas.length],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-2xl border border-slate-200 bg-white p-5">
+                <p className="text-xs uppercase tracking-wide text-slate-500">{k}</p>
+                <p className="mt-1 font-heading text-2xl font-semibold text-slate-900">{v}</p>
+              </div>
+            ))}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-heading text-2xl font-semibold text-slate-800">Tareas</h2>
+            <Tabla
+              testid="table-session-tasks"
+              headers={["Tarea", "Nombre", "Estado", "Total (s)", "Activo (s)", "Inactividad (s)", "Pausas", "Clics", "Navegación", "Errores", "Filtros"]}
+              rows={sesion.tareas.map((t) => [
+                `T${t.task_number}`, t.task_name, t.success ? "Completada" : t.status,
+                t.duration_seconds ?? "—", t.active_seconds ?? "—", t.inactive_seconds ?? 0,
+                t.inactivity_pauses ?? 0, t.clicks_count, t.navigation_count, t.error_attempts,
+                (t.used_filters || []).join(", ") || "—",
+              ])}
+            />
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-heading text-2xl font-semibold text-slate-800">Paso a paso</h2>
+            <ol className="space-y-2" data-testid="timeline-steps">
+              {sesion.pasos.map((p) => (
+                <li
+                  key={p.id}
+                  className={`flex flex-wrap items-center gap-3 rounded-xl border p-3.5 text-sm ${
+                    p.es_inactividad ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <span className="w-16 shrink-0 font-mono text-xs text-slate-500">
+                    +{Math.floor(p.segundo_relativo / 60)}:{String(p.segundo_relativo % 60).padStart(2, "0")}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                    T{p.task_number}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                    {p.es_inactividad ? <PauseCircle size={14} className="text-amber-600" /> : <Activity size={14} className="text-blue-700" />}
+                    {p.event_type}
+                  </span>
+                  <span className="text-slate-500">{p.screen}</span>
+                  <span className="text-slate-600">
+                    {Object.entries(p.metadata || {}).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                  </span>
+                  <span className="ml-auto text-xs text-slate-400">+{p.delta_segundos} s</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -143,8 +238,8 @@ export default function Resultados() {
           <h2 className="font-heading text-2xl font-semibold text-slate-800">Métricas por tarea</h2>
           <Tabla
             testid="table-tasks"
-            headers={["Tarea", "Nombre", "Intentos", "Tiempo promedio (s)", "Tasa de éxito (%)", "Errores prom.", "Clics prom."]}
-            rows={resumen.por_tarea.map((t) => [t.tarea, t.nombre, t.intentos, t.tiempo_promedio, t.tasa_exito, t.errores_promedio, t.clics_promedio])}
+            headers={["Tarea", "Nombre", "Intentos", "Tiempo promedio (s)", "Tiempo activo (s)", "Inactividad (s)", "Tasa de éxito (%)", "Errores prom.", "Clics prom."]}
+            rows={resumen.por_tarea.map((t) => [t.tarea, t.nombre, t.intentos, t.tiempo_promedio, t.tiempo_activo_promedio, t.inactividad_promedio, t.tasa_exito, t.errores_promedio, t.clics_promedio])}
           />
         </section>
 
@@ -157,6 +252,8 @@ export default function Resultados() {
               ["Participantes", ...comparacion.map((c) => c.participantes)],
               ["Pruebas completadas", ...comparacion.map((c) => c.completadas)],
               ["Tiempo total promedio (s)", ...comparacion.map((c) => c.tiempo_total_promedio)],
+              ["Tiempo activo promedio (s)", ...comparacion.map((c) => c.tiempo_activo_total_promedio)],
+              ["Inactividad promedio (s)", ...comparacion.map((c) => c.inactividad_promedio)],
               ...["T1", "T2", "T3", "T4", "T5"].map((t) => [`Tiempo ${t} (s)`, ...comparacion.map((c) => c.tiempo_por_tarea[t])]),
               ["Tasa de éxito (%)", ...comparacion.map((c) => c.tasa_exito)],
               ["Clics promedio", ...comparacion.map((c) => c.clics_promedio)],
@@ -174,12 +271,20 @@ export default function Resultados() {
           <h2 className="font-heading text-2xl font-semibold text-slate-800">Detalle por participante</h2>
           <Tabla
             testid="table-participants"
-            headers={["Participante", "Versión", "T1 (s)", "T2 (s)", "T3 (s)", "T4 (s)", "T5 (s)", "Total (s)", "Estado"]}
+            headers={["Participante", "Versión", "T1 (s)", "T2 (s)", "T3 (s)", "T4 (s)", "T5 (s)", "Total (s)", "Activo (s)", "Inactividad (s)", "Estado", "Recorrido"]}
             rows={participantes.map((p) => [
               p.participant_id, NOMBRE_VERSION[p.version] || p.version,
               p.T1 ?? "—", p.T2 ?? "—", p.T3 ?? "—", p.T4 ?? "—", p.T5 ?? "—",
-              p.total_segundos ?? "—",
+              p.total_segundos ?? "—", p.total_activo_segundos ?? "—", p.inactividad_segundos ?? 0,
               p.completada ? "Completada" : p.estado === "abandoned" ? "Abandonada" : "En curso",
+              <button
+                key="ver"
+                data-testid={`view-session-${p.participant_id}`}
+                onClick={() => abrirSesion(p.session_id)}
+                className="rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors duration-200 hover:border-blue-600 hover:bg-blue-50"
+              >
+                Ver recorrido
+              </button>,
             ])}
           />
         </section>

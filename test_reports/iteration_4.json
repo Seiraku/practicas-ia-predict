@@ -1,0 +1,27 @@
+{
+  "summary": "Extended Modo Prueba backend suite with 10 new tests covering GET /timeline (auth + shape + chronological order + inactivity step), POST /heartbeat (no-pause and pause responses, no-double-counting), inactivity detection via /events, active_seconds accounting (task and total, never negative) and new /results metrics (tiempo_activo_promedio, inactividad_promedio, comparacion.tiempo_activo_total_promedio, participantes.total_activo_segundos/inactividad_segundos/session_id). Updated tasks.csv header assertion to include active_seconds/inactive_seconds/inactivity_pauses and summary.csv header for total_activo_s/inactividad_s. 33/33 backend pytest cases pass. Frontend verified via Playwright: /resultados shows Activo (s) & Inactividad (s) columns, view-session-{id} button opens session-timeline-page with table-session-tasks + timeline-steps + back-to-results returning to panel; /prueba surfaces inactivity-notice with the exact copy 'no se contará como tiempo de trabajo' after simulating a 300 s pause (aged last_activity in Mongo), dismiss-inactivity hides it and inactivity-total footer appears. Portal regression (18 practices, 3 profiles) still green.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_test_mode.py",
+    "/app/test_reports/pytest/test_mode_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "test_mode._detectar_inactividad() records the FULL gap since last_activity as inactive_seconds — including the umbral itself (e.g., a 130 s gap adds 130 s not 10 s). If the intent is 'subtract only the pause beyond the umbral', consider `gap - umbral`. Current behaviour is documented via tests but worth confirming with product.",
+    "Prueba.jsx: heartbeat effect skips ping when document.visibilityState !== 'visible'; if a participant leaves the tab hidden the pause is only credited when they return + at least one further 20 s tick. Acceptable but note that pauses > umbral occurring entirely in background will attribute the full gap on the return event.",
+    "TestExplorer.jsx fires PAGE_VIEW on every mount (route change during runner) so any /events call resets last_activity and preempts the heartbeat's ability to surface the pause in the UI. Consider consuming registrarEvento's response and surfacing inactividad_detectada from there too (currently only heartbeat updates the notice).",
+    "test_mode._resumen()/_por_version() use round((sum/len),1) which returns 0 when there are no completed sessions; participants-count vs completed-vs-active averages could be clearer if the response distinguished 'sin datos' from 0."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_test_mode.py",
+    "/app/scripts/age_session.py"
+  ],
+  "success_rate": {"backend": "100% (33/33)", "frontend": "100% on critical flows (timeline navigation + inactivity notice)"},
+  "test_credentials": "RESEARCH_ACCESS_CODE=uniprac2026",
+  "seed_data_creation": "Test suite created ~25 test_sessions (TEST_* + auto Pxxx) with associated task_results/interaction_events. Frontend used TEST_FEUI3 for the inactivity UI check.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend suite at /app/backend/tests/test_test_mode.py now has 33 tests. To simulate inactivity from tests, use the _age_session(session_id, seconds) helper (uses pymongo directly). For frontend inactivity UI, create a session via API, inject its id into localStorage under key 'uniprac_test_session', load /prueba, wait ~2s for the mount PAGE_VIEW event to flush, then age the session via /app/scripts/age_session.py <sid> and dispatch a visibilitychange event (with document.visibilityState overridden to 'visible'). RESEARCH_ACCESS_CODE=uniprac2026, INACTIVITY_THRESHOLD_SECONDS=120.",
+  "rca of the issue": "No production issues found. New Vista de Sesión and Aviso de Inactividad features work as specified end-to-end."
+}

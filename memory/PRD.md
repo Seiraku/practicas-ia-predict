@@ -28,6 +28,12 @@ de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
 - Guardar, comparar (máx. 3), postular, feedback, configuración del algoritmo.
 
 ## Implementado (junio 2026)
+- **Vista de sesión** en el panel del investigador (`GET /api/test/sessions/{id}/timeline`): recorrido
+  paso a paso con segundo relativo, delta entre eventos, clics, navegación, errores y pausas
+  resaltadas, más tiempos por tarea (total / activo / inactividad).
+- **Aviso de inactividad**: latido cada 20 s, evento `INACTIVITY_DETECTED`, `inactive_seconds`
+  acumulado por sesión y tarea, `active_seconds` = total − inactividad, aviso al participante y
+  columnas de inactividad/tiempo activo en el panel y en los CSV.
 - **Modo Prueba / Evaluación Experimental** (`/prueba`): sesiones aisladas por participante
   (`session_id` + código anónimo P001…), perfil experimental fijo, 5 tareas obligatorias validadas
   en servidor con mensajes específicos, cronómetro general y por tarea, registro de eventos

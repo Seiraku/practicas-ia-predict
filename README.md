@@ -122,9 +122,19 @@ Ruta del participante: **`/prueba`** · Panel del investigador: **`/resultados`*
   PRACTICE_VIEWED, PRACTICE_SAVED, APPLICATION_STARTED, TASK_COMPLETED, TASK_FAILED_ATTEMPT,
   NAVIGATION_BACK, TEST_COMPLETED, TEST_ABANDONED`.
 - Colecciones: `test_sessions`, `task_results`, `interaction_events`, `saved_practices_session`.
+- **Aviso de inactividad**: el frontend envía un latido cada 20 s; si pasa más tiempo que
+  `INACTIVITY_THRESHOLD_SECONDS` (por defecto 120 s) sin actividad, se registra un evento
+  `INACTIVITY_DETECTED`, se acumula `inactive_seconds` en la sesión y en la tarea, y el participante
+  ve un aviso indicando que ese tiempo no cuenta. Cada tarea guarda `duration_seconds`,
+  `active_seconds` (= total − inactividad) e `inactivity_pauses`; la sesión guarda
+  `total_duration_seconds` y `total_active_seconds`.
+- **Vista de sesión**: en el panel, el botón "Ver recorrido" de cada participante abre el detalle
+  paso a paso (`GET /api/test/sessions/{id}/timeline`): tarjetas de tiempo total/activo/inactividad,
+  tabla de tareas con tiempos, clics, navegación, errores y filtros, y la lista cronológica de
+  eventos con el segundo relativo, el delta entre pasos y las pausas resaltadas.
 - Panel de resultados: resumen general, métricas por tarea, comparación Manual vs Predictiva y tabla
-  por participante (P001 · Manual · T1…T5 · total). Descargas: **CSV resumen por participante**,
-  **CSV por tarea**, **CSV de eventos** y **JSON completo**.
+  por participante (P001 · Manual · T1…T5 · total · activo · inactividad). Descargas: **CSV resumen
+  por participante**, **CSV por tarea**, **CSV de eventos** y **JSON completo**.
 
 API del modo prueba: `POST /api/test/sessions`, `GET /api/test/sessions/{id}`,
 `POST /api/test/sessions/{id}/events`, `GET /api/test/sessions/{id}/practices`,

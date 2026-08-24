@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { GraduationCap, ClipboardList, Timer, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { avanzar, crearSesion, finalizar, obtenerSesion, registrarEvento } from "@/lib/testApi";
+import { avanzar, crearSesion, finalizar, heartbeat, obtenerSesion } from "@/lib/testApi";
 import { TestBar } from "@/components/test/TestBar";
 import { TestExplorer } from "@/components/test/TestExplorer";
 
@@ -13,6 +13,7 @@ export default function Prueba() {
   const [codigo, setCodigo] = useState("");
   const [version, setVersion] = useState("auto");
   const [mensaje, setMensaje] = useState(null);
+  const [pausa, setPausa] = useState(null);
   const [cargando, setCargando] = useState(false);
 
   useEffect(() => {
@@ -24,9 +25,32 @@ export default function Prueba() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!estado || estado.sesion.completed) return;
+    const sid = estado.sesion.id;
+    const ping = async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await heartbeat(sid);
+      if (r?.inactividad_detectada) {
+        setPausa(r.inactividad_detectada);
+        const e = await obtenerSesion(sid);
+        setEstado(e);
+      }
+    };
+    const i = setInterval(ping, 20000);
+    document.addEventListener("visibilitychange", ping);
+    return () => {
+      clearInterval(i);
+      document.removeEventListener("visibilitychange", ping);
+    };
+  }, [estado]);
+
   const refrescar = async () => {
+    const previa = estado?.sesion?.inactive_seconds || 0;
     const e = await obtenerSesion(estado.sesion.id);
     setEstado(e);
+    const nueva = e.sesion.inactive_seconds || 0;
+    if (nueva > previa) setPausa(nueva - previa);
     return e;
   };
 
@@ -197,18 +221,32 @@ export default function Prueba() {
         cargando={cargando}
       />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {pausa && (
+          <div
+            data-testid="inactivity-notice"
+            className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            <span>
+              Detectamos una pausa de {Math.floor(pausa / 60)} min {pausa % 60} s. Ese tiempo se registra
+              aparte y no se contará como tiempo de trabajo en la tarea.
+            </span>
+            <button
+              data-testid="dismiss-inactivity"
+              onClick={() => setPausa(null)}
+              className="ml-auto rounded-full border border-amber-300 px-3 py-1 text-xs font-semibold transition-colors duration-200 hover:bg-amber-100"
+            >
+              Entendido
+            </button>
+          </div>
+        )}
         <TestExplorer estado={estado} onEstado={refrescar} />
       </main>
       <footer className="border-t border-slate-200 bg-white py-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 text-xs text-slate-500 sm:px-6">
           <span>Sesión {estado.sesion.id.slice(0, 8)} · perfil experimental fijo</span>
-          <button
-            data-testid="log-inactivity"
-            onClick={() => registrarEvento(estado.sesion.id, "PAGE_VIEW", "test_runner", { accion: "ping" })}
-            className="hidden"
-          >
-            ping
-          </button>
+          {estado.sesion.inactive_seconds > 0 && (
+            <span data-testid="inactivity-total">Inactividad registrada: {estado.sesion.inactive_seconds} s</span>
+          )}
         </div>
       </footer>
     </div>
