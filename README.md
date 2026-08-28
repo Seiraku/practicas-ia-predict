@@ -105,13 +105,15 @@ postulaciones. Siempre debe quedar al menos una práctica y un perfil.
 Ruta del participante: **`/prueba`** · Panel del investigador: **`/resultados`**
 (código de acceso en `backend/.env` → `RESEARCH_ACCESS_CODE`).
 
-- Cada participante obtiene una **sesión aislada** (`session_id` UUID) con código anónimo
-  autogenerado `P001`, `P002`, … (o uno ingresado por el investigador). Nada se comparte entre
-  participantes: seleccionadas, guardadas, postulaciones, progreso y tiempos viven en la sesión.
+- Cada participante obtiene una **sesión aislada** (`session_id` UUID) identificada por su **ROL USM**
+  (obligatorio en la pantalla inicial, se usa solo para cruzar la prueba con la encuesta SUS). Nada se
+  comparte entre participantes: seleccionadas, guardadas, postulaciones, progreso y tiempos viven en la
+  sesión.
 - La sesión se guarda en `localStorage`, por lo que el participante puede cerrar el navegador y
   continuar la misma sesión.
-- Versión asignada al inicio (`manual` o `predictive`, con balanceo automático) y fija durante toda
-  la prueba. El perfil académico es fijo (`Estudiante de Prueba`, no editable).
+- Versión asignada automáticamente de forma **equilibrada** (`manual` / `predictive`) y fija durante
+  toda la prueba; el participante no puede elegirla. El perfil académico es fijo
+  (`Estudiante de Prueba`, no editable).
 - **5 tareas obligatorias** con validación en el servidor; el botón "Siguiente tarea" solo avanza si
   se cumple la condición, y cada intento fallido se registra (`error_attempts` +
   evento `TASK_FAILED_ATTEMPT`) con el mensaje específico de lo que falta.

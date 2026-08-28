@@ -11,7 +11,6 @@ const fmt = (s) => `${Math.floor((s || 0) / 60)} min ${String((s || 0) % 60).pad
 export default function Prueba() {
   const [estado, setEstado] = useState(null);
   const [codigo, setCodigo] = useState("");
-  const [version, setVersion] = useState("auto");
   const [mensaje, setMensaje] = useState(null);
   const [pausa, setPausa] = useState(null);
   const [cargando, setCargando] = useState(false);
@@ -55,12 +54,15 @@ export default function Prueba() {
   };
 
   const comenzar = async () => {
+    const rol = codigo.trim().toUpperCase();
+    if (!/^\d{6,12}-?[\dK]?$/.test(rol)) {
+      setMensaje("Ingresa tu ROL USM para comenzar (por ejemplo: 202073015-4).");
+      return;
+    }
     setCargando(true);
+    setMensaje(null);
     try {
-      const e = await crearSesion({
-        participant_id: codigo.trim() || undefined,
-        version: version === "auto" ? undefined : version,
-      });
+      const e = await crearSesion({ participant_id: rol });
       localStorage.setItem(STORAGE_KEY, e.sesion.id);
       setEstado(e);
     } finally {
@@ -126,32 +128,31 @@ export default function Prueba() {
             ))}
           </ul>
 
-          <div className="mt-8 grid gap-4 sm:grid-cols-2">
-            <label className="block">
+          <div className="mt-8">
+            <label className="block max-w-sm">
               <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">
-                Código de participante (opcional)
+                ROL USM <span className="text-rose-600">*</span>
               </span>
               <input
                 data-testid="participant-code-input"
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
-                placeholder="Ej: P001 (se genera automáticamente si lo dejas vacío)"
+                placeholder="Ej: 202073015-4"
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none transition-colors duration-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
               />
+              <span className="mt-1.5 block text-xs text-slate-500">
+                Se usa únicamente para vincular esta prueba con tu respuesta a la encuesta SUS.
+              </span>
             </label>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-500">Versión del sistema</span>
-              <select
-                data-testid="version-select"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition-colors duration-200 focus:border-blue-600"
-              >
-                <option value="auto">Asignación automática equilibrada</option>
-                <option value="manual">Manual (tradicional)</option>
-                <option value="predictive">Predictiva (IA)</option>
-              </select>
-            </label>
+            {mensaje && (
+              <p className="mt-3 max-w-sm rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" data-testid="intro-validation-message">
+                {mensaje}
+              </p>
+            )}
+            <p className="mt-4 text-xs text-slate-500">
+              La versión del sistema (Manual o Predictiva) se asigna automáticamente de forma equilibrada
+              entre los participantes.
+            </p>
           </div>
 
           <button
@@ -162,9 +163,13 @@ export default function Prueba() {
           >
             Comenzar prueba
           </button>
-          <p className="mt-4 text-xs text-slate-500">
-            No se solicita información personal. El perfil académico utilizado durante la prueba es fijo
-            (Estudiante de Prueba · Ingeniería en Informática · UX/UI Developer) y no puede modificarse.
+          <p className="mt-4 text-xs leading-relaxed text-slate-500">
+            No se solicita información personal sensible. El perfil académico utilizado durante la prueba
+            es fijo (Estudiante de Prueba · Ingeniería en Informática · UX/UI Developer) y no puede
+            modificarse. Todos los datos registrados se utilizan únicamente para fines de investigación de
+            una memoria de título: se emplean solo para comparar los resultados de esta prueba con las
+            respuestas de la encuesta SUS, y no serán utilizados para ningún otro propósito ni compartidos
+            sin tu consentimiento previo.
           </p>
         </div>
       </div>
