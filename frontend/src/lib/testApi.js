@@ -22,6 +22,7 @@ export const postularPractica = (id, practica_id, origen) =>
   testApi.post(`/sessions/${id}/apply`, { practica_id, origen }).then((r) => r.data);
 export const avanzar = (id) => testApi.post(`/sessions/${id}/advance`).then((r) => r.data);
 export const finalizar = (id) => testApi.post(`/sessions/${id}/finish`).then((r) => r.data);
+export const saltarTarea = (id) => testApi.post(`/sessions/${id}/skip`).then((r) => r.data);
 export const heartbeat = (id) => testApi.post(`/sessions/${id}/heartbeat`).then((r) => r.data).catch(() => null);
 export const recorrido = (id, code) =>
   testApi.get(`/sessions/${id}/timeline`, { headers: { "x-research-code": code } }).then((r) => r.data);

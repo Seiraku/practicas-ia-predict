@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { GraduationCap, ClipboardList, Timer, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { avanzar, crearSesion, finalizar, heartbeat, obtenerSesion } from "@/lib/testApi";
+import { avanzar, crearSesion, finalizar, heartbeat, obtenerSesion, saltarTarea } from "@/lib/testApi";
 import { TestBar } from "@/components/test/TestBar";
 import { TestExplorer } from "@/components/test/TestExplorer";
 
@@ -83,6 +83,22 @@ export default function Prueba() {
       }
     } catch (err) {
       const detalle = err?.response?.data?.detail || "Debes completar correctamente la tarea actual antes de continuar.";
+      setMensaje(detalle);
+      toast.error(detalle);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const saltar = async () => {
+    setCargando(true);
+    setMensaje(null);
+    try {
+      const e = await saltarTarea(estado.sesion.id);
+      setEstado(e);
+      toast.info("Tarea saltada. Queda registrada en los resultados.");
+    } catch (err) {
+      const detalle = err?.response?.data?.detail || "No se pudo saltar la tarea";
       setMensaje(detalle);
       toast.error(detalle);
     } finally {
@@ -196,7 +212,9 @@ export default function Prueba() {
           <div className="mt-8 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <p className="text-xs uppercase tracking-wide text-slate-500">Tareas completadas</p>
-              <p className="mt-1 font-heading text-2xl font-semibold text-slate-900">5 de 5</p>
+              <p className="mt-1 font-heading text-2xl font-semibold text-slate-900" data-testid="final-completed">
+                {estado.tareas.filter((t) => t.success).length} de {estado.tareas.length}
+              </p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <p className="text-xs uppercase tracking-wide text-slate-500">Tiempo total</p>
@@ -226,6 +244,7 @@ export default function Prueba() {
         estado={estado}
         definicion={estado.tareas_definicion}
         onSiguiente={siguiente}
+        onSaltar={saltar}
         mensaje={mensaje}
         cargando={cargando}
       />

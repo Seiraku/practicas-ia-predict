@@ -1,0 +1,36 @@
+{
+  "summary": "Full backend + frontend test of Modo Prueba redesign (T1/T2 texts, T2 flexible, T3/T4 sobre guardadas, endpoint /skip, saltar T5, /finish acepta saltadas, columnas Saltadas en resultados y CSV). Backend: 21/22 pytest passing (1 flaky under xdist parallelism - passes standalone). Frontend: /prueba skip button hidden at start, appears after 60s, click salta la tarea correctamente y muestra toast; /resultados renderiza columna Saltadas en table-tasks / table-participants y filas Tareas saltadas en table-comparison, con celdas marcadas '(saltada)'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "backend/tests/test_test_mode.py::TestTask4::test_requires_apply_to_saved", "issue": "Flaky bajo pytest-xdist (2 workers, loadscope). Falla ~1 de 5 corridas con 404 en /advance; pasa en aislamiento. No es bug de producción; posible race entre workers al crear/consultar sesiones a través del ingress."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_test_mode.py",
+    "/app/test_reports/pytest/test_mode_results.xml"
+  ],
+  "action_items": [
+    "Ninguno crítico. Considerar marcar TestTask4 como @pytest.mark.flaky o forzar --dist=no para ese caso para evitar el falso rojo esporádico bajo xdist."
+  ],
+  "critical_code_review_comments": [
+    "test_mode.py define SKIP_AFTER_SECONDS = 60 después de usarlo en _estado(): funciona porque _estado se invoca en runtime, pero conviene declararlo al inicio del módulo por legibilidad.",
+    "Todas las nuevas validaciones y mensajes coinciden con la especificación (mensajes 'las 3 prácticas guardadas', 'No es necesario que sean las mismas', 'Podrás saltar esta tarea después de 60 segundos.').",
+    "Cegado sigue intacto: 'version' se omite en respuestas públicas; en /results (con código de investigador) sí se expone, como corresponde."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_test_mode.py"
+  ],
+  "success_rate": {"backend": "95% (21/22, 1 flaky por xdist)", "frontend": "100%"},
+  "test_credentials": "RESEARCH_ACCESS_CODE=735044 (leído de /app/backend/.env). Participante ROL USM de prueba: 202088888-8.",
+  "seed_data_creation": "Se limpiaron las sesiones creadas con prefijo TEST_ y las de participantes 20208*/20209* al finalizar.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "El test file /app/backend/tests/test_test_mode.py fue reescrito para el nuevo flujo (T2 flexible, T3/T4 sobre guardadas, endpoint /skip, saltar T5 + finish, métricas y CSVs con columnas de saltadas). El helper _age_task(session_id, task_number, seconds_ago=90) actualiza start_time en MongoDB para simular >60 s y probar /skip sin esperar. UXUI_IDS ahora incluye 3,4,7,11,12,13,19,20,21,22,23,24,25,26. Portal público sigue con 31 prácticas y 3 perfiles.",
+  "rca of the issue": "No hay bugs de producción. El único fallo intermitente (TestTask4 bajo xdist) es de infraestructura de test: al ejecutar tests en paralelo contra el mismo ingress, ocasionalmente el POST /advance retorna 404 (posible timing/serialización del ingress o del backend en el arranque de la sesión). Mitigación: ejecutar el archivo con -p no:xdist, o marcar el test como flaky. Todos los flujos objetivo pasan cuando el test se ejecuta aislado o secuencialmente."
+}

@@ -27,19 +27,19 @@ def init(db, get_reco):
 TAREAS = [
     {"numero": 1, "clave": "T1", "nombre": "Encontrar prácticas relevantes",
      "titulo": "Tarea 1: Encontrar prácticas relevantes",
-     "instruccion": "Busca 3 prácticas profesionales relacionadas con UX/UI que sean relevantes para un estudiante de Ingeniería en Informática. Considera prácticas ubicadas en Santiago de Chile, Valparaíso, Viña del Mar o Rancagua.",
-     "ayuda": "Usa el buscador o los filtros y abre el detalle de las prácticas que te parezcan relevantes."},
-    {"numero": 2, "clave": "T2", "nombre": "Guardar las prácticas",
-     "titulo": "Tarea 2: Guardar las prácticas",
-     "instruccion": "Guarda las 3 prácticas relacionadas con UX/UI que encontraste para revisarlas posteriormente.",
+     "instruccion": "Busca 3 prácticas profesionales relacionadas con UX/UI que sean relevantes para un estudiante de Ingeniería en Informática (Santiago de Chile, Valparaíso, Viña del Mar o Rancagua). Abre el detalle de las 3 prácticas y revisa, en cada una, si el trabajo realizado puede usarse para tu propio portafolio o si cubren gastos de transporte.",
+     "ayuda": "Usa el buscador o los filtros, abre el detalle de las 3 prácticas y revisa sus beneficios."},
+    {"numero": 2, "clave": "T2", "nombre": "Guardar 3 prácticas UX/UI",
+     "titulo": "Tarea 2: Guardar 3 prácticas UX/UI",
+     "instruccion": "Guarda 3 prácticas relacionadas con UX/UI para revisarlas posteriormente. No es necesario que sean las mismas que abriste antes.",
      "ayuda": "Usa el botón «Guardar» en la tarjeta o en el detalle de cada práctica."},
     {"numero": 3, "clave": "T3", "nombre": "Revisar y comparar alternativas",
      "titulo": "Tarea 3: Revisar y comparar las alternativas",
-     "instruccion": "Revisa las 3 prácticas que guardaste y utiliza la función de comparación para evaluar sus características principales.",
-     "ayuda": "Agrega las 3 prácticas a la comparación y abre la pestaña «Comparación»."},
+     "instruccion": "Revisa las 3 prácticas UX/UI que guardaste y utiliza la función de comparación para evaluar sus características principales.",
+     "ayuda": "Agrega las 3 prácticas guardadas a la comparación y abre la pestaña «Comparación»."},
     {"numero": 4, "clave": "T4", "nombre": "Postular a las prácticas",
      "titulo": "Tarea 4: Postular a las prácticas",
-     "instruccion": "Postula a las 3 prácticas que encontraste y guardaste.",
+     "instruccion": "Postula a las 3 prácticas UX/UI que guardaste.",
      "ayuda": "Usa el botón «Postular» en cada práctica."},
     {"numero": 5, "clave": "T5", "nombre": "Revisar oportunidades",
      "titulo": "Tarea 5: Revisar oportunidades",
@@ -190,6 +190,7 @@ async def _estado(s: dict) -> dict:
         "comparacion": s.get("compared_practices", []),
         "postulaciones": s.get("applications", []),
         "explicaciones_activas": s["version"] == "predictive",
+        "skip_after_seconds": SKIP_AFTER_SECONDS,
     }
 
 
@@ -223,7 +224,7 @@ async def crear_sesion(body: SesionIn):
             "status": "in_progress" if t["numero"] == 1 else "pending",
             "start_time": iso() if t["numero"] == 1 else None, "end_time": None,
             "duration_seconds": None, "clicks_count": 0, "navigation_count": 0,
-            "success": False, "error_attempts": 0, "selected_practices": [],
+            "success": False, "error_attempts": 0, "selected_practices": [], "skipped": False,
             "used_filters": [], "recommendation_interactions": 0,
             "searches_count": 0, "filters_count": 0, "viewed_count": 0, "comparisons_opened": 0,
             "inactive_seconds": 0, "inactivity_pauses": 0, "active_seconds": None,
@@ -385,25 +386,33 @@ async def postular(session_id: str, body: PracticaRef):
 
 
 # ---------------- validación y avance ----------------
+def _uxui_guardadas(s: dict) -> list:
+    """Prácticas UX/UI guardadas en la sesión (hasta 3, en orden de guardado)."""
+    return [p for p in s.get("saved_practices", []) if p in UXUI_IDS][:3]
+
+
 async def _validar(s: dict) -> Optional[str]:
     n = s["current_task"]
     session_id = s["id"]
     encontradas = s.get("found_practices", [])
+    objetivo = _uxui_guardadas(s)
     if n == 1:
         busquedas = await _db.interaction_events.count_documents(
             {"session_id": session_id, "task_number": 1, "event_type": {"$in": ["SEARCH", "FILTER_APPLIED"]}})
         if busquedas == 0:
             return "Utiliza el buscador o los filtros para encontrar las prácticas antes de continuar."
         if len(encontradas) < 3:
-            return (f"Debes encontrar y abrir 3 prácticas relacionadas con UX/UI. "
-                    f"Actualmente has revisado {len(encontradas)} de 3.")
+            return (f"Debes abrir el detalle de 3 prácticas relacionadas con UX/UI y revisar sus beneficios "
+                    f"(portafolio o gastos de transporte). Actualmente has revisado {len(encontradas)} de 3.")
     if n == 2:
-        guardadas = set(s.get("saved_practices", []))
-        if not set(encontradas).issubset(guardadas):
-            return "Para continuar debes guardar las 3 prácticas relacionadas con UX/UI solicitadas en la tarea."
+        if len(objetivo) < 3:
+            return (f"Para continuar debes guardar 3 prácticas relacionadas con UX/UI. "
+                    f"Actualmente has guardado {len(objetivo)} de 3.")
     if n == 3:
+        if len(objetivo) < 3:
+            return "Primero guarda 3 prácticas relacionadas con UX/UI."
         comparadas = set(s.get("compared_practices", []))
-        if not set(encontradas).issubset(comparadas):
+        if not set(objetivo).issubset(comparadas):
             return "Agrega las 3 prácticas guardadas a la comparación para continuar."
         abiertas = await _db.interaction_events.count_documents(
             {"session_id": session_id, "task_number": 3, "event_type": "COMPARISON_VIEWED"})
@@ -411,9 +420,9 @@ async def _validar(s: dict) -> Optional[str]:
             return "Abre la comparación para revisar las características de las 3 prácticas."
     if n == 4:
         postuladas = {a["practica_id"] for a in s.get("applications", [])}
-        if not set(encontradas).issubset(postuladas):
-            faltan = len([p for p in encontradas if p not in postuladas])
-            return (f"Para continuar debes completar la postulación a las 3 prácticas solicitadas. "
+        if not objetivo or not set(objetivo).issubset(postuladas):
+            faltan = len([p for p in objetivo if p not in postuladas]) or 3
+            return (f"Para continuar debes completar la postulación a las 3 prácticas guardadas. "
                     f"Faltan {faltan}.")
     if n == 5:
         evs = await _db.interaction_events.find(
@@ -433,6 +442,52 @@ async def validar_tarea(session_id: str):
     return {"puede_avanzar": error is None, "mensaje": error}
 
 
+async def _cerrar_tarea(session_id: str, n: int, saltada: bool):
+    tarea = await _db.task_results.find_one({"session_id": session_id, "task_number": n}, {"_id": 0})
+    inicio = _parse(tarea.get("start_time")) or now()
+    fin = now()
+    duracion = round((fin - inicio).total_seconds())
+    inactivo = tarea.get("inactive_seconds", 0) or 0
+    await _db.task_results.update_one({"session_id": session_id, "task_number": n}, {"$set": {
+        "status": "skipped" if saltada else "completed", "success": not saltada, "skipped": saltada,
+        "end_time": fin.isoformat(), "duration_seconds": duracion,
+        "active_seconds": max(0, duracion - inactivo),
+    }})
+    return duracion
+
+
+async def _abrir_siguiente(session_id: str, n: int):
+    if n >= len(TAREAS):
+        await _db.test_sessions.update_one({"id": session_id},
+                                          {"$set": {"status": "ready_to_finish", "last_activity": iso()}})
+    else:
+        await _db.test_sessions.update_one({"id": session_id},
+                                          {"$set": {"current_task": n + 1, "last_activity": iso()}})
+        await _db.task_results.update_one({"session_id": session_id, "task_number": n + 1},
+                                          {"$set": {"status": "in_progress", "start_time": iso()}})
+
+
+SKIP_AFTER_SECONDS = 60
+
+
+@router.post("/sessions/{session_id}/skip")
+async def saltar_tarea(session_id: str):
+    s = await _sesion_activa(session_id)
+    await _detectar_inactividad(s)
+    s = await _sesion(session_id)
+    n = s["current_task"]
+    tarea = await _db.task_results.find_one({"session_id": session_id, "task_number": n}, {"_id": 0})
+    inicio = _parse(tarea.get("start_time")) or now()
+    transcurrido = (now() - inicio).total_seconds()
+    if transcurrido < SKIP_AFTER_SECONDS:
+        raise HTTPException(400, f"Podrás saltar esta tarea después de {SKIP_AFTER_SECONDS} segundos.")
+    await _cerrar_tarea(session_id, n, saltada=True)
+    await _log(session_id, s["participant_id"], n, "TASK_SKIPPED", "test_runner",
+               {"task": f"T{n}", "segundos_transcurridos": round(transcurrido)})
+    await _abrir_siguiente(session_id, n)
+    return await _estado(await _sesion(session_id))
+
+
 @router.post("/sessions/{session_id}/advance")
 async def avanzar(session_id: str):
     s = await _sesion_activa(session_id)
@@ -445,23 +500,9 @@ async def avanzar(session_id: str):
         await _log(session_id, s["participant_id"], n, "TASK_FAILED_ATTEMPT", "test_runner", {"mensaje": error})
         raise HTTPException(400, error)
 
-    tarea = await _db.task_results.find_one({"session_id": session_id, "task_number": n}, {"_id": 0})
-    inicio = _parse(tarea.get("start_time")) or now()
-    fin = now()
-    duracion = round((fin - inicio).total_seconds())
-    inactivo = tarea.get("inactive_seconds", 0) or 0
-    await _db.task_results.update_one({"session_id": session_id, "task_number": n}, {"$set": {
-        "status": "completed", "success": True, "end_time": fin.isoformat(),
-        "duration_seconds": duracion, "active_seconds": max(0, duracion - inactivo),
-    }})
+    await _cerrar_tarea(session_id, n, saltada=False)
     await _log(session_id, s["participant_id"], n, "TASK_COMPLETED", "test_runner", {"task": f"T{n}"})
-
-    if n >= len(TAREAS):
-        await _db.test_sessions.update_one({"id": session_id}, {"$set": {"status": "ready_to_finish", "last_activity": iso()}})
-    else:
-        await _db.test_sessions.update_one({"id": session_id}, {"$set": {"current_task": n + 1, "last_activity": iso()}})
-        await _db.task_results.update_one({"session_id": session_id, "task_number": n + 1},
-                                          {"$set": {"status": "in_progress", "start_time": iso()}})
+    await _abrir_siguiente(session_id, n)
     return await _estado(await _sesion(session_id))
 
 
@@ -472,7 +513,8 @@ async def finalizar(session_id: str):
         return await _estado(s)
     await _detectar_inactividad(s)
     s = await _sesion(session_id)
-    pendientes = await _db.task_results.count_documents({"session_id": session_id, "success": False})
+    pendientes = await _db.task_results.count_documents(
+        {"session_id": session_id, "status": {"$nin": ["completed", "skipped"]}})
     if pendientes:
         raise HTTPException(400, "Debes completar correctamente la tarea actual antes de continuar.")
     inicio = _parse(s["start_time"])
@@ -528,6 +570,7 @@ def _resumen(sesiones, por_sesion):
         por_tarea.append({
             "tarea": t["clave"], "nombre": t["nombre"],
             "intentos": len(subset),
+            "saltadas": len([x for x in subset if x.get("skipped")]),
             "tiempo_promedio": _prom([x["duration_seconds"] for x in exitos]),
             "tiempo_activo_promedio": _prom([x.get("active_seconds") for x in exitos]),
             "inactividad_promedio": _prom([x.get("inactive_seconds", 0) for x in subset]),
@@ -565,6 +608,8 @@ def _por_version(sesiones, por_sesion, version):
         "clics_promedio": _prom([t["clicks_count"] for t in tareas]),
         "navegaciones_promedio": _prom([t["navigation_count"] for t in tareas]),
         "errores_promedio": _prom([t["error_attempts"] for t in tareas]),
+        "tareas_saltadas_total": len([t for t in tareas if t.get("skipped")]),
+        "saltadas_promedio": _prom([len([t for t in por_sesion.get(s["id"], []) if t.get("skipped")]) for s in subset]),
         "filtros_promedio": _prom([len(t.get("used_filters", [])) for t in tareas]),
         "busquedas_promedio": _prom([t.get("searches_count", 0) for t in tareas]),
         "practicas_vistas_promedio": _prom([len(s.get("viewed_practices", [])) for s in subset]),
@@ -600,6 +645,8 @@ def _tabla(sesiones, por_sesion):
         for t in TAREAS:
             tr = next((x for x in tareas if x["task_number"] == t["numero"]), None)
             fila[t["clave"]] = tr["duration_seconds"] if tr else None
+            fila[f"{t['clave']}_saltada"] = bool(tr and tr.get("skipped"))
+        fila["saltadas"] = len([t for t in tareas if t.get("skipped")])
         filas.append(fila)
     return filas
 
@@ -651,14 +698,14 @@ async def export_tasks(code: Optional[str] = None):
     sesiones, por_sesion = await _dataset()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["participant_id", "session_id", "version", "task", "success", "duration_seconds",
+    w.writerow(["participant_id", "session_id", "version", "task", "success", "skipped", "duration_seconds",
                 "active_seconds", "inactive_seconds", "inactivity_pauses",
                 "clicks", "navigation_count", "searches", "filters_count", "practices_viewed",
                 "comparisons_opened", "error_attempts", "filters_used", "recommendations_clicked"])
     for s in sesiones:
         for t in por_sesion.get(s["id"], []):
             w.writerow([s["participant_id"], s["id"], s["version"], f"T{t['task_number']}",
-                        int(bool(t["success"])),
+                        int(bool(t["success"])), int(bool(t.get("skipped"))),
                         "" if t.get("duration_seconds") is None else t["duration_seconds"],
                         "" if t.get("active_seconds") is None else t["active_seconds"],
                         t.get("inactive_seconds", 0), t.get("inactivity_pauses", 0),
@@ -678,8 +725,9 @@ async def export_summary(code: Optional[str] = None):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["participant_id", "rol_usm", "session_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s",
-                "total_s", "total_activo_s", "inactividad_s", "tareas_completadas", "errores", "clics",
-                "busquedas", "filtros", "vistas", "guardadas", "comparadas", "postuladas", "completada"])
+                "total_s", "total_activo_s", "inactividad_s", "tareas_completadas", "tareas_saltadas",
+                "errores", "clics", "busquedas", "filtros", "vistas", "guardadas", "comparadas",
+                "postuladas", "completada"])
     for f in _tabla(sesiones, por_sesion):
         vals = ["" if f[k] is None else f[k] for k in ("T1", "T2", "T3", "T4", "T5")]
         w.writerow([f["participant_id"], f["participant_id"], f["session_id"],
@@ -687,7 +735,8 @@ async def export_summary(code: Optional[str] = None):
                     *vals,
                     "" if f["total_segundos"] is None else f["total_segundos"],
                     "" if f["total_activo_segundos"] is None else f["total_activo_segundos"],
-                    f["inactividad_segundos"], f["tareas_completadas"], f["errores"], f["clics"],
+                    f["inactividad_segundos"], f["tareas_completadas"], f["saltadas"],
+                    f["errores"], f["clics"],
                     f["busquedas"], f["filtros"], f["vistas"], f["guardadas"], f["comparadas"],
                     f["postuladas"], int(bool(f["completada"]))])
     return Response(buf.getvalue(), media_type="text/csv",

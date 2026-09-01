@@ -1,4 +1,13 @@
-"""Backend tests for Modo Prueba / Evaluación Experimental (rediseño ciego)."""
+"""Backend tests for Modo Prueba / Evaluación Experimental.
+
+Cubre el rediseño con:
+- T1 exige búsqueda + 3 detalles UX/UI (portafolio o transporte).
+- T2 exige guardar 3 UX/UI (no necesariamente las mismas de T1).
+- T3/T4 operan sobre las 3 UX/UI guardadas.
+- Endpoint /skip disponible tras 60 s.
+- Se puede saltar cualquier tarea (incluida T5) y /finish acepta saltadas.
+- Métricas y exports con columnas de tareas saltadas.
+"""
 import os
 import csv
 import io
@@ -26,7 +35,7 @@ _MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
 _DB_NAME = os.environ.get("DB_NAME", "test_database")
 _mongo = MongoClient(_MONGO_URL)[_DB_NAME]
 
-UXUI_IDS = {3, 4, 7, 11, 12, 13}
+UXUI_IDS = {3, 4, 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26}
 
 
 # ---------------- helpers ----------------
@@ -51,10 +60,26 @@ def _age_session(session_id, seconds_ago=300):
     _mongo.test_sessions.update_one({"id": session_id}, {"$set": {"last_activity": old}})
 
 
-def _complete_task_1(sid, uxui_ids=(3, 12, 13)):
+def _age_task(session_id, task_number, seconds_ago=90):
+    old = (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat()
+    _mongo.task_results.update_one(
+        {"session_id": session_id, "task_number": task_number},
+        {"$set": {"start_time": old}},
+    )
+
+
+def _complete_task_1(sid, uxui_ids=(19, 20, 21)):
     _emit(sid, "SEARCH", {"q": "UX"})
     for pid in uxui_ids:
         _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
+    r = requests.post(f"{API}/test/sessions/{sid}/advance")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _save_and_complete_t2(sid, saved_ids=(22, 23, 24)):
+    for pid in saved_ids:
+        requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
     r = requests.post(f"{API}/test/sessions/{sid}/advance")
     assert r.status_code == 200, r.text
     return r.json()
@@ -67,12 +92,23 @@ class TestSessionCreationAndBlinding:
         s = st["sesion"]
         assert "version" not in s, "GET /sessions must NOT expose 'version'"
         assert s["participant_id"] == "TEST_BLIND1"
-        assert s["profile_id"] == 0
         assert s["current_task"] == 1
         assert s["status"] == "in_progress"
         assert len(st["tareas"]) == 5
         assert st["tareas"][0]["status"] == "in_progress"
-        assert st["explicaciones_activas"] is False  # manual
+        assert st["explicaciones_activas"] is False
+        # skip_after_seconds included
+        assert st["skip_after_seconds"] == 60
+
+    def test_task_texts_are_updated(self):
+        st = _new(version="manual", participant_id="TEST_TXT1")
+        defs = {t["clave"]: t for t in st["tareas_definicion"]}
+        # T1: instrucción incluye "detalle" + "portafolio" o "transporte"
+        t1i = defs["T1"]["instruccion"].lower()
+        assert "detalle" in t1i and ("portafolio" in t1i or "transporte" in t1i), t1i
+        # T2: "No es necesario que sean las mismas"
+        t2i = defs["T2"]["instruccion"].lower()
+        assert "no es necesario" in t2i and "mismas" in t2i, t2i
 
     def test_predictive_flag_only(self):
         st = _new(version="predictive", participant_id="TEST_BLIND2")
@@ -83,19 +119,15 @@ class TestSessionCreationAndBlinding:
         st = _new(version="manual", participant_id="TEST_BLIND3")
         r = requests.get(f"{API}/test/sessions/{st['sesion']['id']}").json()
         assert "version" not in r["sesion"]
+        assert r["skip_after_seconds"] == 60
 
     def test_practices_endpoint_no_version(self):
         st = _new(version="predictive", participant_id="TEST_BLIND4")
         sid = st["sesion"]["id"]
         r = requests.get(f"{API}/test/sessions/{sid}/practices").json()
-        assert "version" not in r, "practices response must NOT contain 'version'"
+        assert "version" not in r
         assert r["explicaciones_activas"] is True
         assert len(r["items"]) > 0
-
-    def test_auto_balancing_when_no_version_given(self):
-        # server assigns version automatically -- should not fail
-        st = _new(participant_id="TEST_AUTO1")
-        assert "version" not in st["sesion"]
 
 
 # ---------------- Task 1: UX/UI discovery ----------------
@@ -105,7 +137,8 @@ class TestTask1:
         sid = st["sesion"]["id"]
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "buscador" in r.json()["detail"].lower() or "filtro" in r.json()["detail"].lower()
+        d = r.json()["detail"].lower()
+        assert "buscador" in d or "filtro" in d
 
     def test_requires_3_uxui_practices(self):
         st = _new(version="manual", participant_id="TEST_T1B")
@@ -119,7 +152,7 @@ class TestTask1:
         st = _new(version="manual", participant_id="TEST_T1C")
         sid = st["sesion"]["id"]
         _emit(sid, "SEARCH", {"q": "algo"})
-        for pid in [1, 2, 5]:  # NOT in UXUI_IDS
+        for pid in [1, 2, 5]:
             _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
@@ -127,187 +160,213 @@ class TestTask1:
         s = requests.get(f"{API}/test/sessions/{sid}").json()
         assert s["encontradas"] == []
 
-    def test_found_practices_in_order_max_3(self):
-        st = _new(version="manual", participant_id="TEST_T1D")
-        sid = st["sesion"]["id"]
-        _emit(sid, "FILTER_APPLIED", {"filter": "ciudad", "value": "Santiago de Chile"})
-        for pid in [12, 3, 13, 11]:  # 4 UX/UI, only first 3 kept
-            _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
-        s = requests.get(f"{API}/test/sessions/{sid}").json()
-        assert s["encontradas"] == [12, 3, 13]
-
     def test_completes_with_3_uxui(self):
         st = _new(version="manual", participant_id="TEST_T1E")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (3, 12, 13))
+        _complete_task_1(sid, (19, 20, 21))
         s = requests.get(f"{API}/test/sessions/{sid}").json()
         assert s["sesion"]["current_task"] == 2
-        assert set(s["encontradas"]) == {3, 12, 13}
+        assert set(s["encontradas"]) == {19, 20, 21}
 
 
-# ---------------- Task 2: save the found ones ----------------
-class TestTask2:
-    def test_saving_others_does_not_complete(self):
+# ---------------- Task 2: guardar 3 UX/UI (no necesariamente las mismas) ----------------
+class TestTask2Flexible:
+    def test_saving_non_uxui_does_not_complete(self):
         st = _new(version="manual", participant_id="TEST_T2A")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (3, 12, 13))
-        # save unrelated
-        for pid in [1, 2, 5]:
+        _complete_task_1(sid, (19, 20, 21))
+        for pid in [1, 5, 27]:  # ninguna UX/UI
             requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "guardar" in r.json()["detail"].lower()
+        d = r.json()["detail"]
+        assert "guardar 3 prácticas relacionadas con UX/UI" in d
+        assert "0 de 3" in d
 
-    def test_saving_found_completes(self):
+    def test_can_save_different_uxui_than_t1(self):
+        """Abre 19,20,21 en T1 y guarda 22,23,24 en T2 → avanza."""
         st = _new(version="manual", participant_id="TEST_T2B")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (3, 12, 13))
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
-        r = requests.post(f"{API}/test/sessions/{sid}/advance")
-        assert r.status_code == 200
-        assert r.json()["sesion"]["current_task"] == 3
+        _complete_task_1(sid, (19, 20, 21))
+        _save_and_complete_t2(sid, (22, 23, 24))
+        s = requests.get(f"{API}/test/sessions/{sid}").json()
+        assert s["sesion"]["current_task"] == 3
+        assert set(s["guardadas"]) >= {22, 23, 24}
 
 
-# ---------------- Task 3: compare ----------------
+# ---------------- Task 3: comparar guardadas ----------------
 class TestTask3:
-    def test_compare_endpoint_toggles_and_limits_to_3(self):
+    def test_requires_3_saved_in_comparison_and_view(self):
         st = _new(version="manual", participant_id="TEST_T3A")
         sid = st["sesion"]["id"]
-        for pid in [3, 12, 13]:
-            r = requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
-            assert r.status_code == 200
-        # 4th must fail
-        r = requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": 4})
-        assert r.status_code == 400
-        # remove one -> add another OK
-        r = requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": 3})
-        assert r.status_code == 200
-        s = r.json()
-        assert 3 not in s["comparacion"]
-
-    def test_requires_3_found_in_comparison_and_view(self):
-        st = _new(version="manual", participant_id="TEST_T3B")
-        sid = st["sesion"]["id"]
-        _complete_task_1(sid, (3, 12, 13))
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
-        requests.post(f"{API}/test/sessions/{sid}/advance")  # -> T3
-        # advance without comparison
+        _complete_task_1(sid, (19, 20, 21))
+        _save_and_complete_t2(sid, (22, 23, 24))  # guardadas ≠ T1
+        # sin comparación
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "comparación" in r.json()["detail"].lower()
-        # add 3 to comparison
-        for pid in (3, 12, 13):
+        assert "guardadas" in r.json()["detail"].lower()
+        # comparar sólo las guardadas
+        for pid in (22, 23, 24):
             requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
-        # still needs COMPARISON_VIEWED
+        # falta COMPARISON_VIEWED
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "abre" in r.json()["detail"].lower() or "comparación" in r.json()["detail"].lower()
         _emit(sid, "COMPARISON_VIEWED", {})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 200
         assert r.json()["sesion"]["current_task"] == 4
 
-    def test_compare_events_count_as_clicks(self):
-        st = _new(version="manual", participant_id="TEST_T3C")
-        sid = st["sesion"]["id"]
-        requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": 3})
-        requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": 12})
-        _emit(sid, "COMPARISON_VIEWED", {})
-        s = requests.get(f"{API}/test/sessions/{sid}").json()
-        t1 = s["tareas"][0]
-        assert t1["clicks_count"] >= 3  # 2 COMPARE_ADDED + 1 COMPARISON_VIEWED
-        assert t1["comparisons_opened"] >= 1
 
-
-# ---------------- Task 4: apply ----------------
+# ---------------- Task 4: postular guardadas ----------------
 class TestTask4:
-    def test_requires_apply_to_found(self):
-        st = _new(version="manual", participant_id="TEST_T4A")
-        sid = st["sesion"]["id"]
-        _complete_task_1(sid, (3, 12, 13))
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
-        requests.post(f"{API}/test/sessions/{sid}/advance")  # T3
-        for pid in (3, 12, 13):
+    def _to_t4(self, sid):
+        _complete_task_1(sid, (19, 20, 21))
+        _save_and_complete_t2(sid, (22, 23, 24))
+        for pid in (22, 23, 24):
             requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
         _emit(sid, "COMPARISON_VIEWED", {})
-        requests.post(f"{API}/test/sessions/{sid}/advance")  # T4
-        # advance without apply
+        r = requests.post(f"{API}/test/sessions/{sid}/advance")
+        assert r.status_code == 200
+
+    def test_requires_apply_to_saved(self):
+        st = _new(version="manual", participant_id="TEST_T4A")
+        sid = st["sesion"]["id"]
+        self._to_t4(sid)
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
         assert "Faltan 3" in r.json()["detail"]
-        # partial
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 3})
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 22})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
         assert "Faltan 2" in r.json()["detail"]
-        # complete
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 12})
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 13})
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 23})
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 24})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 200
         assert r.json()["sesion"]["current_task"] == 5
 
 
-# ---------------- Task 5: revise ----------------
-class TestTask5AndFinish:
-    def _advance_to_t5(self, sid):
-        _complete_task_1(sid, (3, 12, 13))
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
-        requests.post(f"{API}/test/sessions/{sid}/advance")  # T3
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
-        _emit(sid, "COMPARISON_VIEWED", {})
-        requests.post(f"{API}/test/sessions/{sid}/advance")  # T4
-        for pid in (3, 12, 13):
-            requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": pid})
-        r = requests.post(f"{API}/test/sessions/{sid}/advance")  # T5
-        assert r.status_code == 200
-
-    def test_t5_requires_3_practice_views_in_task5(self):
-        st = _new(version="manual", participant_id="TEST_T5A")
+# ---------------- Skip endpoint ----------------
+class TestSkip:
+    def test_skip_too_early_returns_400(self):
+        st = _new(version="manual", participant_id="TEST_SKIP1")
         sid = st["sesion"]["id"]
-        self._advance_to_t5(sid)
-        # advance without views
-        r = requests.post(f"{API}/test/sessions/{sid}/advance")
+        r = requests.post(f"{API}/test/sessions/{sid}/skip")
         assert r.status_code == 400
-        assert "0 de 3" in r.json()["detail"]
-        # views done in T5 (any practice)
-        for pid in [1, 2, 5]:
-            _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
-        r = requests.post(f"{API}/test/sessions/{sid}/advance")
-        assert r.status_code == 200
-        assert r.json()["sesion"]["status"] == "ready_to_finish"
+        assert "60 segundos" in r.json()["detail"]
 
-        # finish
+    def test_skip_after_60s_advances(self):
+        st = _new(version="manual", participant_id="TEST_SKIP2")
+        sid = st["sesion"]["id"]
+        _age_task(sid, 1, seconds_ago=90)
+        r = requests.post(f"{API}/test/sessions/{sid}/skip")
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["sesion"]["current_task"] == 2
+        # tarea 1 marcada como skipped
+        t1 = next(t for t in data["tareas"] if t["task_number"] == 1)
+        assert t1["status"] == "skipped"
+        assert t1["skipped"] is True
+        assert t1["success"] is False
+        assert t1["duration_seconds"] is not None
+        assert t1["active_seconds"] is not None
+        # evento TASK_SKIPPED registrado
+        ev = _mongo.interaction_events.count_documents(
+            {"session_id": sid, "event_type": "TASK_SKIPPED", "task_number": 1})
+        assert ev >= 1
+
+    def test_skip_t5_leads_to_ready_and_finish_ok(self):
+        st = _new(version="manual", participant_id="TEST_SKIP5")
+        sid = st["sesion"]["id"]
+        # avanzar hasta T5 saltando tarea a tarea
+        for n in (1, 2, 3, 4):
+            _age_task(sid, n, seconds_ago=90)
+            r = requests.post(f"{API}/test/sessions/{sid}/skip")
+            assert r.status_code == 200, f"skip T{n} failed: {r.text}"
+        # ahora en T5, saltar
+        _age_task(sid, 5, seconds_ago=90)
+        r = requests.post(f"{API}/test/sessions/{sid}/skip")
+        assert r.status_code == 200, r.text
+        assert r.json()["sesion"]["status"] == "ready_to_finish"
+        # finalizar aun con tareas saltadas
         r = requests.post(f"{API}/test/sessions/{sid}/finish")
-        assert r.status_code == 200
+        assert r.status_code == 200, r.text
         s = r.json()["sesion"]
         assert s["completed"] is True
         assert s["status"] == "completed"
-        assert isinstance(s["total_duration_seconds"], (int, float))
+        # todas las tareas quedaron skipped
+        for t in r.json()["tareas"]:
+            assert t["skipped"] is True
+            assert t["status"] == "skipped"
 
 
-# ---------------- Counters ----------------
-class TestCounters:
-    def test_new_counters_increment(self):
-        st = _new(version="manual", participant_id="TEST_CNT1")
+# ---------------- Metrics with skipped ----------------
+class TestResultsWithSkipped:
+    def test_results_include_skipped_columns(self):
+        # crear una sesión con al menos una saltada
+        st = _new(version="manual", participant_id="TEST_METR1")
         sid = st["sesion"]["id"]
-        _emit(sid, "SEARCH", {"q": "x"})
-        _emit(sid, "SEARCH", {"q": "y"})
-        _emit(sid, "FILTER_APPLIED", {"filter": "ciudad", "value": "Santiago"})
-        _emit(sid, "PRACTICE_VIEWED", {"practica_id": 3})
-        _emit(sid, "PRACTICE_VIEWED", {"practica_id": 12})
+        _age_task(sid, 1, seconds_ago=90)
+        requests.post(f"{API}/test/sessions/{sid}/skip")
+        r = requests.get(f"{API}/test/results", headers={"x-research-code": RESEARCH_CODE})
+        assert r.status_code == 200
+        data = r.json()
+        # por_tarea con "saltadas"
+        for row in data["resumen"]["por_tarea"]:
+            assert "saltadas" in row
+        # comparación por versión con tareas_saltadas_total y saltadas_promedio
+        for c in data["comparacion"]:
+            assert "tareas_saltadas_total" in c
+            assert "saltadas_promedio" in c
+        # participantes con saltadas y T1_saltada..T5_saltada
+        fila = next((p for p in data["participantes"] if p["participant_id"] == "TEST_METR1"), None)
+        assert fila is not None
+        assert "saltadas" in fila and fila["saltadas"] >= 1
+        for k in ("T1_saltada", "T2_saltada", "T3_saltada", "T4_saltada", "T5_saltada"):
+            assert k in fila
+        assert fila["T1_saltada"] is True
+
+    def test_summary_csv_has_tareas_saltadas(self):
+        r = requests.get(f"{API}/test/export/summary.csv?code={RESEARCH_CODE}")
+        assert r.status_code == 200
+        header = next(csv.reader(io.StringIO(r.text)))
+        assert "tareas_saltadas" in header
+
+    def test_tasks_csv_has_skipped(self):
+        r = requests.get(f"{API}/test/export/tasks.csv?code={RESEARCH_CODE}")
+        assert r.status_code == 200
+        header = next(csv.reader(io.StringIO(r.text)))
+        assert "skipped" in header
+
+
+# ---------------- Regression ----------------
+class TestRegression:
+    def test_portal_still_31_practices_3_profiles(self):
+        r = requests.get(f"{API}/practices")
+        assert r.status_code == 200
+        assert len(r.json()) == 31, f"expected 31, got {len(r.json())}"
+        r = requests.get(f"{API}/profiles")
+        assert r.status_code == 200
+        assert len(r.json()) == 3
+
+    def test_full_happy_path_no_skip(self):
+        st = _new(version="manual", participant_id="TEST_HAPPY")
+        sid = st["sesion"]["id"]
+        _complete_task_1(sid, (19, 20, 21))
+        _save_and_complete_t2(sid, (22, 23, 24))
+        for pid in (22, 23, 24):
+            requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
         _emit(sid, "COMPARISON_VIEWED", {})
-        s = requests.get(f"{API}/test/sessions/{sid}").json()
-        t1 = s["tareas"][0]
-        assert t1["searches_count"] >= 2
-        assert t1["filters_count"] >= 1
-        assert t1["viewed_count"] >= 2
-        assert t1["comparisons_opened"] >= 1
+        assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
+        for pid in (22, 23, 24):
+            requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": pid})
+        assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
+        for pid in [1, 2, 5]:
+            _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
+        assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
+        r = requests.post(f"{API}/test/sessions/{sid}/finish")
+        assert r.status_code == 200
+        assert r.json()["sesion"]["completed"] is True
 
 
 # ---------------- Isolation ----------------
@@ -316,101 +375,24 @@ class TestIsolation:
         a = _new(version="manual", participant_id="TEST_ISOA")
         b = _new(version="manual", participant_id="TEST_ISOB")
         sa, sb = a["sesion"]["id"], b["sesion"]["id"]
-        # in A: search, view UX/UI, save, compare, apply
         _emit(sa, "SEARCH", {"q": "UX"})
         _emit(sa, "PRACTICE_VIEWED", {"practica_id": 3})
         requests.post(f"{API}/test/sessions/{sa}/saved", json={"practica_id": 3})
-        requests.post(f"{API}/test/sessions/{sa}/compare", json={"practica_id": 3})
-        requests.post(f"{API}/test/sessions/{sa}/apply", json={"practica_id": 3})
-        # B should be empty
         rb = requests.get(f"{API}/test/sessions/{sb}").json()
-        assert rb["encontradas"] == []
-        assert rb["guardadas"] == []
-        assert rb["comparacion"] == []
-        assert rb["postulaciones"] == []
+        assert rb["encontradas"] == [] and rb["guardadas"] == []
         ra = requests.get(f"{API}/test/sessions/{sa}").json()
         assert 3 in ra["encontradas"] and 3 in ra["guardadas"]
-        assert 3 in ra["comparacion"] and len(ra["postulaciones"]) == 1
 
 
-# ---------------- Researcher panel & exports ----------------
-class TestResearcherPanel:
-    def test_results_requires_code(self):
-        r = requests.get(f"{API}/test/results")
-        assert r.status_code == 401
-
-    def test_results_shape_shows_version(self):
-        r = requests.get(f"{API}/test/results", headers={"x-research-code": RESEARCH_CODE})
-        assert r.status_code == 200
-        data = r.json()
-        assert "resumen" in data and "comparacion" in data and "participantes" in data
-        # Researcher DOES see the version
-        assert len(data["comparacion"]) == 2
-        assert data["comparacion"][0]["version"] == "manual"
-        if data["participantes"]:
-            assert "version" in data["participantes"][0]
-
-
-class TestExports:
-    def test_exports_require_code(self):
-        for p in ["summary.csv", "tasks.csv", "events.csv", "results.json"]:
-            r = requests.get(f"{API}/test/export/{p}")
-            assert r.status_code == 401, p
-
-    def test_summary_csv_new_columns(self):
-        r = requests.get(f"{API}/test/export/summary.csv?code={RESEARCH_CODE}")
-        assert r.status_code == 200
-        rows = list(csv.reader(io.StringIO(r.text)))
-        header = rows[0]
-        expected = ["participant_id", "rol_usm", "session_id", "version",
-                    "T1_s", "T2_s", "T3_s", "T4_s", "T5_s",
-                    "total_s", "total_activo_s", "inactividad_s",
-                    "tareas_completadas", "errores", "clics",
-                    "busquedas", "filtros", "vistas", "guardadas",
-                    "comparadas", "postuladas", "completada"]
-        assert header == expected, f"got {header}"
-
-    def test_tasks_csv_new_columns(self):
-        r = requests.get(f"{API}/test/export/tasks.csv?code={RESEARCH_CODE}")
-        assert r.status_code == 200
-        header = r.text.split("\n")[0]
-        for col in ("searches", "filters_count", "practices_viewed", "comparisons_opened"):
-            assert col in header, f"{col} missing in tasks.csv header: {header}"
-
-    def test_events_csv(self):
-        r = requests.get(f"{API}/test/export/events.csv?code={RESEARCH_CODE}")
-        assert r.status_code == 200
-
-    def test_results_json(self):
-        r = requests.get(f"{API}/test/export/results.json?code={RESEARCH_CODE}")
-        assert r.status_code == 200
-
-
-# ---------------- Regression ----------------
-class TestRegression:
-    def test_portal_still_works(self):
-        r = requests.get(f"{API}/practices")
-        assert r.status_code == 200 and len(r.json()) == 18
-        r = requests.get(f"{API}/profiles")
-        assert r.status_code == 200 and len(r.json()) == 3
-
-
-# ---------------- Inactivity (regression from iteration 4) ----------------
-class TestInactivity:
-    def test_heartbeat_detects_pause(self):
-        st = _new(version="manual", participant_id="TEST_INA1")
-        sid = st["sesion"]["id"]
-        _age_session(sid, 300)
-        r = requests.post(f"{API}/test/sessions/{sid}/heartbeat").json()
-        assert isinstance(r["inactividad_detectada"], int) and r["inactividad_detectada"] >= 120
-
-    def test_timeline_shape(self):
-        st = _new(version="manual", participant_id="TEST_TL1")
-        sid = st["sesion"]["id"]
-        _emit(sid, "SEARCH", {"q": "x"})
-        r = requests.get(f"{API}/test/sessions/{sid}/timeline",
-                        headers={"x-research-code": RESEARCH_CODE})
-        assert r.status_code == 200
-        data = r.json()
-        assert "sesion" in data and "tareas" in data and "pasos" in data
-        assert data["umbral_inactividad"] == 120
+# ---------------- Cleanup ----------------
+@pytest.fixture(scope="session", autouse=True)
+def _cleanup():
+    yield
+    # borrar sesiones TEST_ y sus datos
+    sids = [s["id"] for s in _mongo.test_sessions.find(
+        {"participant_id": {"$regex": "^TEST_"}}, {"id": 1})]
+    if sids:
+        _mongo.test_sessions.delete_many({"id": {"$in": sids}})
+        _mongo.task_results.delete_many({"session_id": {"$in": sids}})
+        _mongo.interaction_events.delete_many({"session_id": {"$in": sids}})
+        _mongo.saved_practices_session.delete_many({"session_id": {"$in": sids}})

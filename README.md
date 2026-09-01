@@ -116,9 +116,15 @@ Ruta del participante: **`/prueba`** · Panel del investigador: **`/resultados`*
   equilibrada, se mantiene fija y **nunca se muestra al participante** (la API pública no expone el
   campo `version`, solo el flag `explicaciones_activas`). En el panel del investigador sí se ve.
 - Las 5 tareas son idénticas en ambas condiciones: **T1** encontrar 3 prácticas UX/UI usando
-  búsqueda/filtros y abriendo su detalle · **T2** guardar esas 3 · **T3** agregarlas a la comparación y
-  abrirla · **T4** postular a las 3 · **T5** revisar al menos 3 prácticas. No existe ningún "modo
-  selección": Postular, Guardar y Comparar están directamente en la tarjeta y en el detalle.
+  búsqueda/filtros, abrir su detalle y revisar si sirven para portafolio o si cubren gastos de
+  transporte · **T2** guardar 3 prácticas UX/UI (no necesariamente las mismas) · **T3** agregar esas 3
+  guardadas a la comparación y abrirla · **T4** postular a esas 3 · **T5** revisar al menos 3
+  prácticas. No existe ningún "modo selección": Postular, Guardar y Comparar están directamente en la
+  tarjeta y en el detalle.
+- **Saltar tarea**: pasados 60 s (`SKIP_AFTER_SECONDS`) aparece el botón «Saltar esta tarea»; la tarea
+  queda con `status="skipped"`, `success=false`, su tiempo registrado y un evento `TASK_SKIPPED`. Las
+  tareas saltadas se muestran en el panel (columna *Saltadas* y marca «(saltada)») y en los CSV
+  (`tareas_saltadas`, `skipped`).
 - Al terminar se indica al participante realizar la **encuesta SUS** externa.
 - El perfil académico es fijo (`Estudiante de Prueba`, no editable).
 - **5 tareas obligatorias** con validación en el servidor; el botón "Siguiente tarea" solo avanza si

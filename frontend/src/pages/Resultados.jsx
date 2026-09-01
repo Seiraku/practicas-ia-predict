@@ -238,8 +238,8 @@ export default function Resultados() {
           <h2 className="font-heading text-2xl font-semibold text-slate-800">Métricas por tarea</h2>
           <Tabla
             testid="table-tasks"
-            headers={["Tarea", "Nombre", "Intentos", "Tiempo promedio (s)", "Tiempo activo (s)", "Inactividad (s)", "Tasa de éxito (%)", "Errores prom.", "Clics prom."]}
-            rows={resumen.por_tarea.map((t) => [t.tarea, t.nombre, t.intentos, t.tiempo_promedio, t.tiempo_activo_promedio, t.inactividad_promedio, t.tasa_exito, t.errores_promedio, t.clics_promedio])}
+            headers={["Tarea", "Nombre", "Intentos", "Saltadas", "Tiempo promedio (s)", "Tiempo activo (s)", "Inactividad (s)", "Tasa de éxito (%)", "Errores prom.", "Clics prom."]}
+            rows={resumen.por_tarea.map((t) => [t.tarea, t.nombre, t.intentos, t.saltadas, t.tiempo_promedio, t.tiempo_activo_promedio, t.inactividad_promedio, t.tasa_exito, t.errores_promedio, t.clics_promedio])}
           />
         </section>
 
@@ -259,6 +259,8 @@ export default function Resultados() {
               ["Clics promedio", ...comparacion.map((c) => c.clics_promedio)],
               ["Navegaciones promedio", ...comparacion.map((c) => c.navegaciones_promedio)],
               ["Errores promedio", ...comparacion.map((c) => c.errores_promedio)],
+              ["Tareas saltadas (total)", ...comparacion.map((c) => c.tareas_saltadas_total)],
+              ["Tareas saltadas promedio", ...comparacion.map((c) => c.saltadas_promedio)],
               ["Filtros usados promedio", ...comparacion.map((c) => c.filtros_promedio)],
               ["Interacciones con recomendaciones", ...comparacion.map((c) => c.interacciones_recomendacion_promedio)],
               ["Prácticas guardadas promedio", ...comparacion.map((c) => c.guardadas_promedio)],
@@ -271,11 +273,14 @@ export default function Resultados() {
           <h2 className="font-heading text-2xl font-semibold text-slate-800">Detalle por participante</h2>
           <Tabla
             testid="table-participants"
-            headers={["Participante", "Versión", "T1 (s)", "T2 (s)", "T3 (s)", "T4 (s)", "T5 (s)", "Total (s)", "Activo (s)", "Inactividad (s)", "Estado", "Recorrido"]}
+            headers={["Participante", "Versión", "T1 (s)", "T2 (s)", "T3 (s)", "T4 (s)", "T5 (s)", "Total (s)", "Activo (s)", "Inactividad (s)", "Saltadas", "Estado", "Recorrido"]}
             rows={participantes.map((p) => [
               p.participant_id, NOMBRE_VERSION[p.version] || p.version,
-              p.T1 ?? "—", p.T2 ?? "—", p.T3 ?? "—", p.T4 ?? "—", p.T5 ?? "—",
+              ...["T1", "T2", "T3", "T4", "T5"].map((t) =>
+                p[t] == null ? "—" : p[`${t}_saltada`] ? `${p[t]} (saltada)` : p[t]
+              ),
               p.total_segundos ?? "—", p.total_activo_segundos ?? "—", p.inactividad_segundos ?? 0,
+              p.saltadas ?? 0,
               p.completada ? "Completada" : p.estado === "abandoned" ? "Abandonada" : "En curso",
               <button
                 key="ver"

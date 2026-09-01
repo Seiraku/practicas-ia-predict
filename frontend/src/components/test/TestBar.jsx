@@ -5,7 +5,7 @@ const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 
 
 const segundosDesde = (iso) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000)) : 0);
 
-export const TestBar = ({ estado, definicion, onSiguiente, mensaje, cargando }) => {
+export const TestBar = ({ estado, definicion, onSiguiente, onSaltar, mensaje, cargando }) => {
   const { sesion, tareas } = estado;
   const numero = sesion.current_task;
   const tarea = tareas.find((t) => t.task_number === numero);
@@ -71,6 +71,16 @@ export const TestBar = ({ estado, definicion, onSiguiente, mensaje, cargando }) 
           >
             {listo ? "Finalizar prueba" : numero === definicion.length ? "Completar tarea 5" : "Siguiente tarea"}
           </button>
+          {!listo && tiempoTarea >= (estado.skip_after_seconds || 60) && (
+            <button
+              data-testid="skip-task-btn"
+              onClick={onSaltar}
+              disabled={cargando}
+              className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-600 transition-colors duration-200 hover:border-slate-500 hover:text-slate-900 disabled:opacity-50"
+            >
+              Saltar esta tarea
+            </button>
+          )}
         </div>
       </div>
     </div>
