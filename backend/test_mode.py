@@ -48,7 +48,7 @@ TAREAS = [
 ]
 
 # Conjunto de prácticas relacionadas con UX/UI definido por el sistema.
-UXUI_IDS = {3, 4, 7, 11, 12, 13}
+UXUI_IDS = {3, 4, 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26}
 
 CLICK_EVENTS = {
     "PRACTICE_SELECTED", "PRACTICE_VIEWED", "PRACTICE_SAVED", "PRACTICE_UNSAVED",

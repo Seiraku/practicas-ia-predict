@@ -42,7 +42,7 @@ de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
   por participante y exportación CSV (resumen, por tarea, eventos) y JSON.
 - Panel "Gestionar datos" (`/admin`): alta, edición y baja de prácticas y perfiles desde la UI, con
   recálculo inmediato del recomendador (`reload_cache`) y limpieza en cascada al eliminar.
-- 18 prácticas (8 del CSV original + 10 adicionales de informática) y 3 perfiles seedeados.
+- 31 prácticas (8 del CSV original + 23 adicionales de informática, 14 relacionadas con UX/UI) y 3 perfiles seedeados.
 - Dashboard con bienvenida, resumen de perfil, KPIs y "Recomendaciones para ti".
 - Explorar con pestañas Manual | Predictivas, buscador y 4 filtros funcionales.
 - Detalle con descripción, responsabilidades, requisitos, beneficios, relacionadas,

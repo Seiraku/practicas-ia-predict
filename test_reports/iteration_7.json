@@ -1,0 +1,27 @@
+{
+  "summary": "Iteration 7 — validated the expanded catalog (18 -> 31 practices) and the Modo Prueba UX/UI recognition. Created a new focused pytest file /app/backend/tests/test_expanded_catalog.py with 25 tests: catalog integrity (31 items, no dup ids, all required fields), facets exposing UX/UI + Backend + DevOps + Infraestructura, filter tipo_practica=UX/UI returning exactly ids 19..26, detail endpoint for every new id 19..31 (senales len=6), deterministic recommendations, coherent priority per profile (P2 Front-end -> UX/UI+Front-end, P3 DevOps -> Infra/DevOps, P1 Data), Modo Prueba session catalog=31, UXUI_IDS recognition (19/20/21 counted as found, 27/28/31 NOT counted), full T1->finish flow with new UX/UI ids (19,20,21), and admin creation yielding id 32 (with cleanup back to 31). Also bumped the legacy backend_test.py from 18 -> 31 expectations. Frontend smoke on /explorar confirmed: results-count shows '31 práctica(s)', the Tipo de práctica dropdown lists the new types (UX/UI, Backend, DevOps, Infraestructura), tipo=UX/UI filter reduces to 8 results, and the search 'UX/UI' reduces to 9 results.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_expanded_catalog.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_expanded.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py: no GET /api/admin/practices endpoint exists — the admin panel uses GET /api/practices for listing. Consider adding a dedicated admin listing route or documenting this in code, otherwise the naming is misleading (only POST/PUT/DELETE under /admin/practices).",
+    "server.py::crear_practica computes new id from max(PRACTICAS_CACHE)+1 — if a middle id is deleted and re-created via admin the max-based id still works, but consider using MongoDB counters to avoid a race under concurrent creates.",
+    "data_seed.py: 8 new UX/UI practices (19-26) are appended via PRACTICAS += [...] block — style is fine but consider consolidating into a single list definition for readability."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (18 -> 31 expectations)",
+    "/app/backend/tests/test_expanded_catalog.py (new)"
+  ],
+  "success_rate": {"backend": "100% (25/25 in new file, 18/18 in updated backend_test.py)", "frontend": "100% (smoke: 31 results, UX/UI filter=8, search reduces to 9)"},
+  "test_credentials": "RESEARCH_ACCESS_CODE=735044 (from /app/backend/.env). Not needed for these tests.",
+  "seed_data_creation": "Created 3 TEST_EXP-* test sessions during pytest run; all removed via post-test cleanup script. DB now has 31 practicas and 3 perfiles as expected.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend catalog is 31 practices (ids 1..31). New UX/UI ids: 19-26. Other new: 27=Data, 28=Backend, 29=DevOps, 30=Infraestructura(seguridad), 31=Soporte TI. UXUI_IDS in test_mode.py = {3,4,7,11,12,13,19,20,21,22,23,24,25,26}. Seed is upsert-by-id ($setOnInsert) so existing data survives restarts. To run tests locally: REACT_APP_BACKEND_URL=<url> python -m pytest tests/test_expanded_catalog.py -v (pytest.ini already sets -n 2 --dist loadscope).",
+  "rca of the issue": "N/A — no bugs found in this iteration. All expanded-catalog requirements satisfied."
+}

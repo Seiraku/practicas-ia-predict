@@ -22,8 +22,9 @@ yarn install
 yarn start        # usa REACT_APP_BACKEND_URL desde frontend/.env
 ```
 
-Los datos iniciales (8 prácticas del CSV + 10 adicionales de informática y 3 perfiles) están en
-`backend/data_seed.py` y se cargan automáticamente en MongoDB al iniciar el backend.
+Los datos iniciales (8 prácticas del CSV + 23 adicionales de informática y 3 perfiles) están en
+`backend/data_seed.py` y se cargan automáticamente en MongoDB al iniciar el backend (upsert por `id`,
+sin sobrescribir lo editado desde el panel).
 
 En este entorno los servicios corren con supervisor: `sudo supervisorctl restart backend frontend`.
 

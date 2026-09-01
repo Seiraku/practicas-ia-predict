@@ -65,11 +65,15 @@ class TestCatalogo:
 
 # ---------------- Práctica listing & filters ----------------
 class TestPractices:
-    def test_list_all_18(self, session):
+    def test_list_all_31(self, session):
         r = session.get(f"{API}/practices")
         assert r.status_code == 200
         data = r.json()
-        assert len(data) == 18
+        assert len(data) == 31
+        ids = sorted(p["id"] for p in data)
+        assert ids == list(range(1, 32))
+        # No duplicate ids
+        assert len(set(ids)) == 31
 
     def test_filter_ciudad(self, session):
         r = session.get(f"{API}/practices", params={"ciudad": "Rancagua"})
@@ -135,7 +139,7 @@ class TestRecommendations:
         data = r.json()
         for k in ("modo_modelo", "interacciones_consideradas", "items"):
             assert k in data
-        assert len(data["items"]) == 18
+        assert len(data["items"]) == 31
         for it in data["items"][:3]:
             assert "explicaciones" in it and len(it["explicaciones"]) > 0
             assert "senales" in it and len(it["senales"]) == 6

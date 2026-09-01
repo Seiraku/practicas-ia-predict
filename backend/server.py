@@ -464,10 +464,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def seed():
-    if await db.practicas.count_documents({}) == 0:
-        await db.practicas.insert_many([dict(p) for p in PRACTICAS])
-    if await db.perfiles.count_documents({}) == 0:
-        await db.perfiles.insert_many([dict(p) for p in PERFILES])
+    for p in PRACTICAS:
+        await db.practicas.update_one({"id": p["id"]}, {"$setOnInsert": dict(p)}, upsert=True)
+    for p in PERFILES:
+        await db.perfiles.update_one({"id": p["id"]}, {"$setOnInsert": dict(p)}, upsert=True)
     await db.interacciones_usuario.create_index("usuario_id")
     await reload_cache()
 
