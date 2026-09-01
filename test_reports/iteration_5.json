@@ -1,0 +1,47 @@
+{
+  "summary": "Retested Modo Prueba redesigned as blinded UX study (5 nuevas tareas, endpoint /compare, exclusión de 'version' del payload público, T1 basado en UX/UI IDs, T2 saved⊇found, T3 comparison+COMPARISON_VIEWED, T4 apply⊇found, T5 3 vistas). Rewrote /app/backend/tests/test_test_mode.py from scratch to reflect new flow (deprecated /select removed): 29/29 backend tests pass in 2m32s. Frontend E2E via Playwright: session start with ROL USM validation, full T1→T5 flow using UX/UI cards ids 3/12/13 executed correctly, tabs Oportunidades/Guardadas(n)/Comparación(n) work, comparison view shows all required attributes (empresa, ciudad, modalidad, duración, tipo, requisitos, beneficios, resumen), finish-test-btn led to test-completed with sus-notice visible. No 'Manual' ni 'Predictiva' aparecen en la barra superior, en las tarjetas ni en la pantalla final.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Prueba.jsx (pantalla inicial)",
+        "issue": "El aviso 'La versión del sistema (Manual o Predictiva) se asigna automáticamente de forma equilibrada entre los participantes.' aparece en la pantalla de intro, lo que rompe el cegado exigido en el problema statement ('sin etiquetas Manual, Predictiva, IA en ninguna parte'). El participante ve las palabras Manual y Predictiva antes de comenzar.",
+        "selector": "Prueba.jsx líneas 152-155",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_test_mode.py",
+    "/app/test_reports/pytest/test_mode_results.xml"
+  ],
+  "action_items": [
+    "Eliminar (o reescribir) el párrafo de intro que menciona 'Manual o Predictiva' en /app/frontend/src/pages/Prueba.jsx (líneas 152-155) para preservar el ciego experimental. Sugerencia: 'La configuración del sistema se asigna automáticamente de forma equilibrada entre los participantes.'"
+  ],
+  "critical_code_review_comments": [
+    "Prueba.jsx (intro): filtra el disclaimer 'La versión del sistema (Manual o Predictiva)...' para respetar el cegado del experimento — rompe la premisa central de la iteración.",
+    "test_mode.py::_estado devuelve el campo derivado 'explicaciones_activas' basado en s['version'] == 'predictive'. Esto es aceptable como flag de comportamiento, pero un observador de red inferirá la condición cuando el usuario abre el detalle en la versión predictive (aparecen 'explicaciones' y 'senales'). Considerar si la infraestructura de red necesita ofuscación adicional; probablemente fuera de alcance.",
+    "test_mode.py::registrar_evento inserta metadata cruda del cliente en interaction_events sin sanitizar/limitar tamaño; no crítico pero conviene topar longitud para evitar registros abusivos.",
+    "test_mode.py todavía expone POST /sessions/{id}/select (endpoint deprecado). Aunque no se usa desde la UI, sigue permitiendo mutar selected_practices y contribuye a superficie de ataque; se recomienda eliminarlo o marcarlo 410 Gone.",
+    "El endpoint /compare acepta cualquier practica_id sin validar que exista en el catálogo (18 IDs). Sesión podría acabar con IDs inexistentes en compared_practices.",
+    "SESSION_STARTED loguea metadata {'version': version}; el timeline solo se sirve al investigador (con RESEARCH_ACCESS_CODE) así que está bien. Documentar en comentario."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_test_mode.py"
+  ],
+  "success_rate": {
+    "backend": "100% (29/29)",
+    "frontend": "95% (flujo E2E completo OK, único hallazgo: leak de 'Manual/Predictiva' en la pantalla intro)"
+  },
+  "test_credentials": "RESEARCH_ACCESS_CODE=735044 (leído de /app/backend/.env). ROL de participante válido para regex: 202073015-4.",
+  "seed_data_creation": "El suite backend crea ~20 sesiones de prueba (TEST_* + una P### del flujo frontend). No se eliminan al terminar (no era requisito estricto).",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests en /app/backend/tests/test_test_mode.py (29 casos, cubre CEGADO, T1-T5, /compare, contadores, aislamiento, panel investigador, exportaciones, inactividad, timeline). Regex de ROL USM en frontend: /^\\d{6,12}-?[\\dK]?$/ — usar '202073015-4'. UX/UI IDs válidos para T1: {3,4,7,11,12,13}. Al mover entre tarjetas después de una interacción hay re-render, así que en Playwright conviene usar page.click(selector, force=True) con el selector directamente (no cachear ElementHandles). Aún queda pendiente que el main agent quite el string 'La versión del sistema (Manual o Predictiva)...' en Prueba.jsx.",
+  "rca of the issue": "Blinding leak en pantalla intro: /app/frontend/src/pages/Prueba.jsx línea 152-155 renderiza un párrafo explícito que menciona 'Manual o Predictiva'. Reproducción: abrir /prueba, sin iniciar sesión. Mitigación: reemplazar el texto por una versión neutra o eliminar el bloque; no requiere cambios en backend."
+}

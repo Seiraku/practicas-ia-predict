@@ -150,8 +150,8 @@ export default function Prueba() {
               </p>
             )}
             <p className="mt-4 text-xs text-slate-500">
-              La versión del sistema (Manual o Predictiva) se asigna automáticamente de forma equilibrada
-              entre los participantes.
+              La configuración del sistema se asigna automáticamente de forma equilibrada entre los
+              participantes.
             </p>
           </div>
 
@@ -187,7 +187,11 @@ export default function Prueba() {
           </span>
           <h1 className="mt-6 font-heading text-4xl font-bold tracking-tight text-slate-900">Prueba completada</h1>
           <p className="mt-4 text-base leading-relaxed text-slate-600">
-            Has completado todas las actividades de la prueba. Gracias por tu participación.
+            Has completado todas las tareas de la prueba. Gracias por tu participación.
+          </p>
+          <p className="mt-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-relaxed text-blue-900" data-testid="sus-notice">
+            Para finalizar tu participación, realiza la encuesta de satisfacción SUS indicada por el
+            investigador.
           </p>
           <div className="mt-8 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">

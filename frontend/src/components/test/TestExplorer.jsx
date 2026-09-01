@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Bookmark, BookmarkCheck, Send, CheckCircle2, ChevronDown, ArrowLeft, MapPin, Clock, Building2, Sparkle } from "lucide-react";
+import { Search, Bookmark, BookmarkCheck, Send, Columns3, ChevronDown, ArrowLeft, MapPin, Clock, Building2, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Filters } from "@/components/Filters";
-import { detallePractica, guardarPractica, listarPracticas, postularPractica, registrarEvento, seleccionar } from "@/lib/testApi";
+import { compararPractica, detallePractica, guardarPractica, listarPracticas, postularPractica, registrarEvento, testApi } from "@/lib/testApi";
 import { toast } from "sonner";
 
 const VACIO = { ciudad: "todas", modalidad: "todas", duracion: "todas", tipo_practica: "todos" };
@@ -17,18 +17,21 @@ const Barra = ({ nivel }) => (
 
 export const TestExplorer = ({ estado, onEstado }) => {
   const sessionId = estado.sesion.id;
-  const predictivo = estado.sesion.version === "predictive";
+  const explicaciones = estado.explicaciones_activas;
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [filtros, setFiltros] = useState(VACIO);
   const [facets, setFacets] = useState({});
   const [items, setItems] = useState([]);
+  const [catalogo, setCatalogo] = useState([]);
+  const [vista, setVista] = useState("oportunidades");
   const [detalle, setDetalle] = useState(null);
   const [transparencia, setTransparencia] = useState(false);
   const [razones, setRazones] = useState(false);
 
   useEffect(() => {
     api.get("/facets").then((r) => setFacets(r.data));
+    listarPracticas(sessionId, {}).then((r) => setCatalogo(r.items));
     registrarEvento(sessionId, "PAGE_VIEW", "test_explorer", { vista: "listado" });
   }, [sessionId]);
 
@@ -42,8 +45,8 @@ export const TestExplorer = ({ estado, onEstado }) => {
     };
     const r = await listarPracticas(sessionId, params);
     setItems(r.items);
-    if (predictivo) registrarEvento(sessionId, "RECOMMENDATION_VIEWED", "test_explorer", { total: r.items.length });
-  }, [sessionId, query, filtros, predictivo]);
+    if (explicaciones) registrarEvento(sessionId, "RECOMMENDATION_VIEWED", "test_explorer", { total: r.items.length });
+  }, [sessionId, query, filtros, explicaciones]);
 
   useEffect(() => {
     cargar();
@@ -69,7 +72,8 @@ export const TestExplorer = ({ estado, onEstado }) => {
     setTransparencia(false);
     setRazones(false);
     await registrarEvento(sessionId, "PRACTICE_VIEWED", "test_detail", { practica_id: id });
-    if (predictivo) await registrarEvento(sessionId, "RECOMMENDATION_CLICKED", "test_detail", { practica_id: id });
+    if (explicaciones) await registrarEvento(sessionId, "RECOMMENDATION_CLICKED", "test_detail", { practica_id: id });
+    await onEstado();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -79,19 +83,35 @@ export const TestExplorer = ({ estado, onEstado }) => {
   };
 
   const origen = () => {
-    if (predictivo) return "recomendacion_predictiva";
-    if (query) return "busqueda_manual";
+    if (explicaciones) return "recomendacion";
+    if (query) return "busqueda";
     if (Object.values(filtros).some((v) => v !== "todas" && v !== "todos")) return "filtro";
-    return "listado_manual";
+    return "listado";
   };
 
-  const onSeleccionar = async (id) => {
+  const onComparar = async (id) => {
     try {
-      await seleccionar(sessionId, id, origen());
+      await compararPractica(sessionId, id);
       await onEstado();
     } catch (e) {
-      toast.error(e?.response?.data?.detail || "No se pudo seleccionar");
+      toast.error(e?.response?.data?.detail || "No se pudo actualizar la comparación");
     }
+  };
+
+  const cambiarVista = async (nueva) => {
+    setVista(nueva);
+    setDetalle(null);
+    await registrarEvento(sessionId, "PAGE_VIEW", `test_${nueva}`, { vista: nueva });
+    if (nueva === "comparacion") {
+      await registrarEvento(sessionId, "COMPARISON_VIEWED", "test_comparacion", {
+        practicas: (estado.comparacion || []).join(","),
+      });
+    }
+  };
+
+  const quitarGuardada = async (id) => {
+    await testApi.delete(`/sessions/${sessionId}/saved/${id}`);
+    await onEstado();
   };
 
   const onGuardar = async (id) => {
@@ -106,9 +126,10 @@ export const TestExplorer = ({ estado, onEstado }) => {
     await onEstado();
   };
 
-  const seleccionadas = estado.seleccionadas || [];
   const guardadas = estado.guardadas || [];
+  const comparacion = estado.comparacion || [];
   const postuladas = (estado.postulaciones || []).map((a) => a.practica_id);
+  const resolver = (id) => catalogo.find((p) => p.id === id) || items.find((p) => p.id === id);
 
   if (detalle) {
     return (
@@ -147,11 +168,11 @@ export const TestExplorer = ({ estado, onEstado }) => {
               {guardadas.includes(detalle.id) ? <BookmarkCheck size={14} className="text-blue-700" /> : <Bookmark size={14} />} Guardar
             </button>
             <button
-              data-testid={`test-detail-select-${detalle.id}`}
-              onClick={() => onSeleccionar(detalle.id)}
+              data-testid={`test-detail-compare-${detalle.id}`}
+              onClick={() => onComparar(detalle.id)}
               className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors duration-200 hover:border-blue-600 hover:text-blue-700"
             >
-              <CheckCircle2 size={14} /> {seleccionadas.includes(detalle.id) ? "Seleccionada" : "Seleccionar para esta prueba"}
+              <Columns3 size={14} /> {comparacion.includes(detalle.id) ? "En comparación" : "Comparar"}
             </button>
           </div>
         </div>
@@ -171,7 +192,7 @@ export const TestExplorer = ({ estado, onEstado }) => {
             ))}
           </div>
 
-          {predictivo && (
+          {explicaciones && (
             <aside className="space-y-5">
               <section className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-6">
                 <button
@@ -227,112 +248,229 @@ export const TestExplorer = ({ estado, onEstado }) => {
     );
   }
 
+  const Tarjeta = ({ p }) => (
+    <article
+      key={p.id}
+      data-testid={`test-card-${p.id}`}
+      className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 transition-transform duration-200 hover:-translate-y-0.5"
+    >
+      <div>
+        <h3 className="font-heading text-lg font-semibold leading-snug text-slate-900">{p.titulo}</h3>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600"><Building2 size={13} className="text-slate-400" /> {p.empresa}</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><MapPin size={12} /> {p.ciudad}</span>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1">{p.modalidad}</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><Clock size={12} /> {p.duracion}</span>
+        <span className="rounded-full border border-slate-200 px-2.5 py-1">{p.tipo_practica}</span>
+      </div>
+
+      <p className="text-sm leading-relaxed text-slate-600">
+        <span className="font-medium text-slate-700">Requisitos: </span>{p.requisitos_clave}
+      </p>
+
+      {explicaciones && p.explicaciones?.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+          <p className="text-sm leading-relaxed text-slate-700">{p.explicaciones[0].texto}</p>
+        </div>
+      )}
+
+      <div className="mt-auto flex flex-wrap gap-2 pt-1">
+        <button
+          data-testid={`test-apply-${p.id}`}
+          onClick={() => onPostular(p.id, p.titulo)}
+          className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
+        >
+          <Send size={13} /> {postuladas.includes(p.id) ? "Postulada" : "Postular"}
+        </button>
+        <button
+          data-testid={`test-save-${p.id}`}
+          onClick={() => onGuardar(p.id)}
+          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors duration-200 hover:border-blue-600 hover:text-blue-700"
+        >
+          {guardadas.includes(p.id) ? <BookmarkCheck size={14} className="text-blue-700" /> : <Bookmark size={14} />} Guardar
+        </button>
+        <button
+          data-testid={`test-compare-${p.id}`}
+          onClick={() => onComparar(p.id)}
+          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-200 ${
+            comparacion.includes(p.id)
+              ? "bg-slate-900 text-white hover:bg-slate-800"
+              : "border border-slate-200 text-slate-700 hover:border-blue-600 hover:text-blue-700"
+          }`}
+        >
+          <Columns3 size={14} /> {comparacion.includes(p.id) ? "En comparación" : "Comparar"}
+        </button>
+        <button
+          data-testid={`test-detail-${p.id}`}
+          onClick={() => abrirDetalle(p.id)}
+          className="ml-auto text-sm font-semibold text-blue-700 hover:text-blue-800"
+        >
+          Ver detalle
+        </button>
+      </div>
+    </article>
+  );
+
+  const pestañas = [
+    { key: "oportunidades", label: "Oportunidades" },
+    { key: "guardadas", label: `Guardadas (${guardadas.length})` },
+    { key: "comparacion", label: `Comparación (${comparacion.length})` },
+  ];
+
+  const FILAS_COMPARACION = [
+    ["Empresa", "empresa"],
+    ["Ciudad", "ciudad"],
+    ["Modalidad", "modalidad"],
+    ["Duración", "duracion"],
+    ["Tipo de práctica", "tipo_practica"],
+    ["Requisitos", "requisitos_clave"],
+    ["Beneficios", "beneficios"],
+    ["Resumen", "descripcion"],
+  ];
+
   return (
     <div className="space-y-6" data-testid="test-explorer">
-      <form onSubmit={buscar} className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[240px]">
-          <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            data-testid="test-search-input"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por tecnología, área o empresa"
-            className="w-full rounded-full border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm outline-none transition-colors duration-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
-          />
-        </div>
-        <button
-          type="submit"
-          data-testid="test-search-submit"
-          className="rounded-full bg-blue-700 px-6 py-3 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
-        >
-          Buscar
-        </button>
-      </form>
-
-      <Filters facets={facets} filtros={filtros} onChange={cambiarFiltro} />
-
-      <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
-        <span data-testid="test-results-count">{items.length} oportunidad(es)</span>
-        <span data-testid="test-selected-count" className="rounded-full bg-slate-100 px-3 py-1">
-          Seleccionadas para la prueba: {seleccionadas.length} de 3
-        </span>
-        <span className="rounded-full bg-slate-100 px-3 py-1">Guardadas: {guardadas.length}</span>
-        <span className="rounded-full bg-slate-100 px-3 py-1">Postulaciones: {postuladas.length}</span>
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {items.map((p) => (
-          <article
-            key={p.id}
-            data-testid={`test-card-${p.id}`}
-            className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-6 transition-transform duration-200 hover:-translate-y-0.5"
+      <div className="flex flex-wrap rounded-full border border-slate-200 bg-slate-100 p-1 sm:w-fit" data-testid="test-tabs">
+        {pestañas.map((t) => (
+          <button
+            key={t.key}
+            data-testid={`test-tab-${t.key}`}
+            onClick={() => cambiarVista(t.key)}
+            className={`rounded-full px-5 py-2 text-sm font-semibold transition-colors duration-200 ${
+              vista === t.key ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+            }`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="font-heading text-lg font-semibold leading-snug text-slate-900">{p.titulo}</h3>
-                <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-600"><Building2 size={13} className="text-slate-400" /> {p.empresa}</p>
-              </div>
-              {predictivo && (
-                <span className="flex shrink-0 items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">
-                  <Sparkle size={11} /> Predictiva
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-2 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><MapPin size={12} /> {p.ciudad}</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1">{p.modalidad}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><Clock size={12} /> {p.duracion}</span>
-              <span className="rounded-full border border-slate-200 px-2.5 py-1">{p.tipo_practica}</span>
-            </div>
-
-            <p className="text-sm leading-relaxed text-slate-600">
-              <span className="font-medium text-slate-700">Requisitos: </span>{p.requisitos_clave}
-            </p>
-
-            {predictivo && p.explicaciones?.length > 0 && (
-              <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5">
-                <p className="text-sm leading-relaxed text-indigo-900">{p.explicaciones[0].texto}</p>
-              </div>
-            )}
-
-            <div className="mt-auto flex flex-wrap gap-2 pt-1">
-              <button
-                data-testid={`test-select-${p.id}`}
-                onClick={() => onSeleccionar(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-200 ${
-                  seleccionadas.includes(p.id)
-                    ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                    : "border border-slate-200 text-slate-700 hover:border-blue-600 hover:text-blue-700"
-                }`}
-              >
-                <CheckCircle2 size={14} /> {seleccionadas.includes(p.id) ? "Seleccionada" : "Seleccionar para esta prueba"}
-              </button>
-              <button
-                data-testid={`test-save-${p.id}`}
-                onClick={() => onGuardar(p.id)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors duration-200 hover:border-blue-600 hover:text-blue-700"
-              >
-                {guardadas.includes(p.id) ? <BookmarkCheck size={14} className="text-blue-700" /> : <Bookmark size={14} />} Guardar
-              </button>
-              <button
-                data-testid={`test-apply-${p.id}`}
-                onClick={() => onPostular(p.id, p.titulo)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
-              >
-                <Send size={13} /> Postular
-              </button>
-              <button
-                data-testid={`test-detail-${p.id}`}
-                onClick={() => abrirDetalle(p.id)}
-                className="ml-auto text-sm font-semibold text-blue-700 hover:text-blue-800"
-              >
-                Ver detalle
-              </button>
-            </div>
-          </article>
+            {t.label}
+          </button>
         ))}
       </div>
+
+      {vista === "oportunidades" && (
+        <>
+          <form onSubmit={buscar} className="flex flex-wrap gap-3">
+            <div className="relative flex-1 min-w-[240px]">
+              <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                data-testid="test-search-input"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Buscar por tecnología, área o empresa"
+                className="w-full rounded-full border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm outline-none transition-colors duration-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+              />
+            </div>
+            <button
+              type="submit"
+              data-testid="test-search-submit"
+              className="rounded-full bg-blue-700 px-6 py-3 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
+            >
+              Buscar
+            </button>
+          </form>
+
+          <Filters facets={facets} filtros={filtros} onChange={cambiarFiltro} />
+
+          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
+            <span data-testid="test-results-count">{items.length} oportunidad(es)</span>
+            <span data-testid="test-viewed-count" className="rounded-full bg-slate-100 px-3 py-1">
+              Revisadas: {(estado.vistas || []).length}
+            </span>
+            <span className="rounded-full bg-slate-100 px-3 py-1">Guardadas: {guardadas.length}</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1">Postulaciones: {postuladas.length}</span>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {items.map((p) => <Tarjeta key={p.id} p={p} />)}
+          </div>
+        </>
+      )}
+
+      {vista === "guardadas" && (
+        <div className="space-y-4" data-testid="test-saved-view">
+          {guardadas.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">
+              Todavía no has guardado prácticas.
+            </p>
+          ) : (
+            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+              {guardadas.map((id) => {
+                const p = resolver(id);
+                return p ? (
+                  <div key={id} className="space-y-2">
+                    <Tarjeta p={p} />
+                    <button
+                      data-testid={`test-unsave-${id}`}
+                      onClick={() => quitarGuardada(id)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors duration-200 hover:text-rose-600"
+                    >
+                      <Trash2 size={12} /> Quitar de guardadas
+                    </button>
+                  </div>
+                ) : null;
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {vista === "comparacion" && (
+        <div data-testid="test-comparison-view">
+          {comparacion.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">
+              Agrega prácticas con el botón «Comparar» para verlas aquí.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <table className="w-full min-w-[720px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50">
+                    <th className="w-44 px-5 py-4 text-xs uppercase tracking-wide text-slate-500">Atributo</th>
+                    {comparacion.map((id) => (
+                      <th key={id} className="px-5 py-4 font-heading text-base font-semibold text-slate-900">
+                        {resolver(id)?.titulo}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {FILAS_COMPARACION.map(([label, key]) => (
+                    <tr key={key} className="border-b border-slate-100">
+                      <td className="px-5 py-4 text-xs font-medium uppercase tracking-wide text-slate-500">{label}</td>
+                      {comparacion.map((id) => (
+                        <td key={id} className="px-5 py-4 align-top text-slate-700">{resolver(id)?.[key]}</td>
+                      ))}
+                    </tr>
+                  ))}
+                  <tr>
+                    <td className="px-5 py-4" />
+                    {comparacion.map((id) => (
+                      <td key={id} className="px-5 py-4">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            data-testid={`test-comparison-apply-${id}`}
+                            onClick={() => onPostular(id, resolver(id)?.titulo)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
+                          >
+                            <Send size={12} /> {postuladas.includes(id) ? "Postulada" : "Postular"}
+                          </button>
+                          <button
+                            data-testid={`test-comparison-remove-${id}`}
+                            onClick={() => onComparar(id)}
+                            className="rounded-full border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 transition-colors duration-200 hover:border-rose-400 hover:text-rose-600"
+                          >
+                            Quitar
+                          </button>
+                        </div>
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

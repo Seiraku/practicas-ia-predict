@@ -1,0 +1,28 @@
+{
+  "summary": "Frontend-only retest of the blinding fix in Modo Prueba (/prueba). Verified that the intro screen no longer contains the strings 'Manual', 'Predictiv' or 'IA' (the corrected phrase 'La configuración del sistema se asigna automáticamente de forma equilibrada entre los participantes.' is now shown). Ran a full E2E regression with ROL USM 202099558-4: T1 (search 'UX' + open details of practices 3, 12, 13), T2 (save the same three), T3 (add to comparison + open Comparación tab), T4 (postular the three from the comparison view), T5 (open details of 3 different practices during T5), and reached the final screen with sus-notice visible. Applied a regex blind check (\\bManual\\b | Predictiv | \\bIA\\b) against the rendered text of the intro, test-bar (T1 and T5), each detail view, comparison view, and the final screen + full body — all passed with zero leaks. Also confirmed via public API that GET /api/test/sessions/{id} and /api/test/sessions/{id}/practices do not expose the 'version' field, while GET /api/test/results (with X-Research-Code header) still exposes version=manual/predictive to the investigator.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_test_mode.py",
+    "/app/test_reports/iteration_5.json"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Prueba.jsx intro copy fix confirmed OK — the leak has been closed cleanly.",
+    "TestExplorer.cambiarVista dispatches PAGE_VIEW and COMPARISON_VIEWED but does not await them before the user can press 'Siguiente tarea'. This caused an intermittent 400 (T3 validator 'Abre la comparación...') during automation until we added waits. Consider making cambiarVista fully awaited or optimistically marking the task client-side to prevent transient validation failures for real participants who click quickly.",
+    "test_mode.py::exports (summary.csv, participantes[].version) still surface 'Manual'/'Predictiva' — this is correct (investigator-only endpoints protected by RESEARCH_ACCESS_CODE) but should be documented as intentional in a comment for future maintainers.",
+    "Deprecated POST /api/test/sessions/{id}/select endpoint still present (not used by UI); recommend removing or returning 410."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (backend testing skipped per request)", "frontend": "100% (blinding + E2E T1→T5 all pass)"},
+  "test_credentials": "RESEARCH_ACCESS_CODE=735044 (from /app/backend/.env). Valid participant ROL used: 202099558-4.",
+  "seed_data_creation": "Created 4 test sessions during automation (202099555-4, 202099556-4, 202099557-4, 202099558-4) plus one TEST_BLIND-9 via curl. Only the last one (202099558-4) reached completed=true.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Blinding is now clean on every screen of /prueba. Regex used for verification: /\\bManual\\b/ | /Predictiv/ | /\\bIA\\b/ against inner_text of each screen. When automating the flow, after opening the Comparación tab in T3 wait at least 1.5–2s before clicking next-task-btn, because the COMPARISON_VIEWED event is fired async without await. Public API (sessions/{id}, /practices) exposes zero version leakage; investigator panel (/results with X-Research-Code header) still returns version=manual/predictive as expected.",
+  "rca of the issue": "N/A — the previously reported HIGH bug (intro copy leaking 'Manual o Predictiva') is fixed. Verified fix at /app/frontend/src/pages/Prueba.jsx lines 152-155: new copy is 'La configuración del sistema se asigna automáticamente de forma equilibrada entre los participantes.'"
+}

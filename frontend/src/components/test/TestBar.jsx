@@ -29,7 +29,7 @@ export const TestBar = ({ estado, definicion, onSiguiente, mensaje, cargando }) 
       <div className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
         <div className="flex flex-wrap items-center gap-4">
           <span className="rounded-full bg-blue-700 px-3 py-1 text-xs font-semibold text-white" data-testid="test-participant">
-            {sesion.participant_id} · versión {sesion.version === "manual" ? "Manual" : "Predictiva"}
+            {sesion.participant_id}
           </span>
           <span className="text-sm font-semibold text-slate-800" data-testid="test-task-indicator">
             {listo ? "Prueba lista para finalizar" : `Tarea ${numero} de ${total}`}

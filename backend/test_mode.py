@@ -25,30 +25,34 @@ def init(db, get_reco):
 
 
 TAREAS = [
-    {"numero": 1, "clave": "T1", "nombre": "Explorar oportunidades",
-     "titulo": "Tarea 1: Explorar oportunidades",
-     "instruccion": "Explora las oportunidades disponibles e identifica tres prácticas profesionales que consideres interesantes para tu perfil.",
-     "ayuda": "Usa el botón «Seleccionar para esta prueba» en tres prácticas."},
-    {"numero": 2, "clave": "T2", "nombre": "Buscar oportunidades",
-     "titulo": "Tarea 2: Buscar oportunidades",
-     "instruccion": "Busca oportunidades de práctica utilizando los criterios de búsqueda disponibles, como ciudad, modalidad, duración o área de interés.",
-     "ayuda": "Escribe una búsqueda o aplica al menos un filtro y revisa los resultados."},
-    {"numero": 3, "clave": "T3", "nombre": "Revisar información",
-     "titulo": "Tarea 3: Revisar información",
-     "instruccion": "Selecciona una práctica de tu interés y revisa detalladamente la información disponible antes de continuar.",
-     "ayuda": "Abre el detalle de una práctica y revisa sus secciones."},
-    {"numero": 4, "clave": "T4", "nombre": "Guardar una oportunidad",
-     "titulo": "Tarea 4: Guardar una oportunidad",
-     "instruccion": "Selecciona una práctica que consideres interesante y guárdala para revisarla posteriormente.",
-     "ayuda": "Usa el botón «Guardar» en una práctica."},
-    {"numero": 5, "clave": "T5", "nombre": "Iniciar postulación",
-     "titulo": "Tarea 5: Seleccionar una práctica e iniciar postulación",
-     "instruccion": "Selecciona una práctica que consideres adecuada para tu perfil e inicia el proceso de postulación.",
-     "ayuda": "Usa el botón «Postular» y confirma la postulación simulada."},
+    {"numero": 1, "clave": "T1", "nombre": "Encontrar prácticas relevantes",
+     "titulo": "Tarea 1: Encontrar prácticas relevantes",
+     "instruccion": "Busca 3 prácticas profesionales relacionadas con UX/UI que sean relevantes para un estudiante de Ingeniería en Informática. Considera prácticas ubicadas en Santiago de Chile, Valparaíso, Viña del Mar o Rancagua.",
+     "ayuda": "Usa el buscador o los filtros y abre el detalle de las prácticas que te parezcan relevantes."},
+    {"numero": 2, "clave": "T2", "nombre": "Guardar las prácticas",
+     "titulo": "Tarea 2: Guardar las prácticas",
+     "instruccion": "Guarda las 3 prácticas relacionadas con UX/UI que encontraste para revisarlas posteriormente.",
+     "ayuda": "Usa el botón «Guardar» en la tarjeta o en el detalle de cada práctica."},
+    {"numero": 3, "clave": "T3", "nombre": "Revisar y comparar alternativas",
+     "titulo": "Tarea 3: Revisar y comparar las alternativas",
+     "instruccion": "Revisa las 3 prácticas que guardaste y utiliza la función de comparación para evaluar sus características principales.",
+     "ayuda": "Agrega las 3 prácticas a la comparación y abre la pestaña «Comparación»."},
+    {"numero": 4, "clave": "T4", "nombre": "Postular a las prácticas",
+     "titulo": "Tarea 4: Postular a las prácticas",
+     "instruccion": "Postula a las 3 prácticas que encontraste y guardaste.",
+     "ayuda": "Usa el botón «Postular» en cada práctica."},
+    {"numero": 5, "clave": "T5", "nombre": "Revisar oportunidades",
+     "titulo": "Tarea 5: Revisar oportunidades",
+     "instruccion": "Explora nuevamente las oportunidades disponibles y revisa al menos 3 prácticas que consideres relevantes para tu perfil.",
+     "ayuda": "Abre el detalle de al menos 3 prácticas durante esta tarea."},
 ]
 
+# Conjunto de prácticas relacionadas con UX/UI definido por el sistema.
+UXUI_IDS = {3, 4, 7, 11, 12, 13}
+
 CLICK_EVENTS = {
-    "PRACTICE_SELECTED", "PRACTICE_VIEWED", "PRACTICE_SAVED", "APPLICATION_STARTED",
+    "PRACTICE_SELECTED", "PRACTICE_VIEWED", "PRACTICE_SAVED", "PRACTICE_UNSAVED",
+    "APPLICATION_STARTED", "COMPARE_ADDED", "COMPARE_REMOVED", "COMPARISON_VIEWED",
     "RECOMMENDATION_CLICKED", "AI_EXPLANATION_VIEWED", "TRANSPARENCY_VIEWED",
     "SEARCH", "FILTER_APPLIED", "FILTER_REMOVED", "CLICK",
 }
@@ -140,6 +144,14 @@ async def _log(session_id: str, participant_id: str, task_number: int, event_typ
         inc["navigation_count"] = 1
     if event_type in RECOMMENDATION_EVENTS:
         inc["recommendation_interactions"] = 1
+    if event_type == "SEARCH":
+        inc["searches_count"] = 1
+    if event_type in ("FILTER_APPLIED", "FILTER_REMOVED"):
+        inc["filters_count"] = 1
+    if event_type == "PRACTICE_VIEWED":
+        inc["viewed_count"] = 1
+    if event_type == "COMPARISON_VIEWED":
+        inc["comparisons_opened"] = 1
     update = {}
     if inc:
         update["$inc"] = inc
@@ -167,13 +179,17 @@ async def _interacciones_sesion(session_id: str) -> List[dict]:
 
 async def _estado(s: dict) -> dict:
     tareas = await _tareas(s["id"])
+    publica = {k: v for k, v in s.items() if k != "version"}
     return {
-        "sesion": s,
+        "sesion": publica,
         "tareas_definicion": TAREAS,
         "tareas": tareas,
-        "seleccionadas": s.get("selected_practices", []),
+        "encontradas": s.get("found_practices", []),
+        "vistas": s.get("viewed_practices", []),
         "guardadas": s.get("saved_practices", []),
+        "comparacion": s.get("compared_practices", []),
         "postulaciones": s.get("applications", []),
+        "explicaciones_activas": s["version"] == "predictive",
     }
 
 
@@ -195,6 +211,7 @@ async def crear_sesion(body: SesionIn):
         "profile_id": PERFIL_PRUEBA["id"], "start_time": iso(), "end_time": None,
         "total_duration_seconds": None, "current_task": 1, "status": "in_progress",
         "completed": False, "selected_practices": [], "saved_practices": [], "applications": [],
+        "found_practices": [], "viewed_practices": [], "compared_practices": [],
         "last_activity": iso(), "inactive_seconds": 0,
     }
     await _db.test_sessions.insert_one(dict(doc))
@@ -208,6 +225,7 @@ async def crear_sesion(body: SesionIn):
             "duration_seconds": None, "clicks_count": 0, "navigation_count": 0,
             "success": False, "error_attempts": 0, "selected_practices": [],
             "used_filters": [], "recommendation_interactions": 0,
+            "searches_count": 0, "filters_count": 0, "viewed_count": 0, "comparisons_opened": 0,
             "inactive_seconds": 0, "inactivity_pauses": 0, "active_seconds": None,
         })
     await _db.task_results.insert_many([dict(t) for t in tareas])
@@ -230,8 +248,35 @@ async def registrar_evento(session_id: str, body: EventoIn):
     s = await _sesion_activa(session_id)
     pausa = await _detectar_inactividad(s)
     await _log(session_id, s["participant_id"], s["current_task"], body.event_type, body.screen, body.metadata)
-    await _db.test_sessions.update_one({"id": session_id}, {"$set": {"last_activity": iso()}})
+    cambios = {"$set": {"last_activity": iso()}}
+    pid = body.metadata.get("practica_id")
+    if body.event_type == "PRACTICE_VIEWED" and pid:
+        cambios["$addToSet"] = {"viewed_practices": pid}
+        encontradas = s.get("found_practices", [])
+        if s["current_task"] == 1 and pid in UXUI_IDS and pid not in encontradas and len(encontradas) < 3:
+            cambios["$push"] = {"found_practices": pid}
+    await _db.test_sessions.update_one({"id": session_id}, cambios)
     return {"ok": True, "inactividad_detectada": pausa}
+
+
+@router.post("/sessions/{session_id}/compare")
+async def comparar(session_id: str, body: PracticaRef):
+    s = await _sesion_activa(session_id)
+    await _detectar_inactividad(s)
+    actuales = list(s.get("compared_practices", []))
+    if body.practica_id in actuales:
+        actuales.remove(body.practica_id)
+        evento = "COMPARE_REMOVED"
+    else:
+        if len(actuales) >= 3:
+            raise HTTPException(400, "Puedes comparar hasta 3 prácticas a la vez")
+        actuales.append(body.practica_id)
+        evento = "COMPARE_ADDED"
+    await _db.test_sessions.update_one({"id": session_id},
+                                      {"$set": {"compared_practices": actuales, "last_activity": iso()}})
+    await _log(session_id, s["participant_id"], s["current_task"], evento, "test_explorer",
+               {"practica_id": body.practica_id})
+    return await _estado(await _sesion(session_id))
 
 
 @router.post("/sessions/{session_id}/heartbeat")
@@ -255,7 +300,7 @@ async def practicas_sesion(session_id: str, q: Optional[str] = None, ciudad: Opt
         items = reco.recomendar(PERFIL_PRUEBA, interacciones, "equilibrado", True, filtros=filtros)
     else:
         items = sorted([p for p in reco.practicas if _pasa_filtros(p, filtros)], key=lambda p: p["id"])
-    return {"version": s["version"], "items": items}
+    return {"items": items, "explicaciones_activas": s["version"] == "predictive"}
 
 
 @router.get("/sessions/{session_id}/practices/{practica_id}")
@@ -343,27 +388,41 @@ async def postular(session_id: str, body: PracticaRef):
 async def _validar(s: dict) -> Optional[str]:
     n = s["current_task"]
     session_id = s["id"]
+    encontradas = s.get("found_practices", [])
     if n == 1:
-        sel = len(s.get("selected_practices", []))
-        if sel != 3:
-            return f"Debes identificar tres prácticas antes de continuar. Actualmente has seleccionado {sel} de 3 oportunidades."
+        busquedas = await _db.interaction_events.count_documents(
+            {"session_id": session_id, "task_number": 1, "event_type": {"$in": ["SEARCH", "FILTER_APPLIED"]}})
+        if busquedas == 0:
+            return "Utiliza el buscador o los filtros para encontrar las prácticas antes de continuar."
+        if len(encontradas) < 3:
+            return (f"Debes encontrar y abrir 3 prácticas relacionadas con UX/UI. "
+                    f"Actualmente has revisado {len(encontradas)} de 3.")
     if n == 2:
-        usados = await _db.interaction_events.count_documents(
-            {"session_id": session_id, "task_number": 2, "event_type": {"$in": ["SEARCH", "FILTER_APPLIED"]}})
-        if usados == 0:
-            return "Para completar esta tarea debes utilizar al menos un criterio de búsqueda y revisar los resultados obtenidos."
+        guardadas = set(s.get("saved_practices", []))
+        if not set(encontradas).issubset(guardadas):
+            return "Para continuar debes guardar las 3 prácticas relacionadas con UX/UI solicitadas en la tarea."
     if n == 3:
-        vistos = await _db.interaction_events.count_documents(
-            {"session_id": session_id, "task_number": 3, "event_type": "PRACTICE_VIEWED"})
-        if vistos == 0:
-            return "Debes abrir y revisar el detalle de una práctica antes de continuar."
+        comparadas = set(s.get("compared_practices", []))
+        if not set(encontradas).issubset(comparadas):
+            return "Agrega las 3 prácticas guardadas a la comparación para continuar."
+        abiertas = await _db.interaction_events.count_documents(
+            {"session_id": session_id, "task_number": 3, "event_type": "COMPARISON_VIEWED"})
+        if abiertas == 0:
+            return "Abre la comparación para revisar las características de las 3 prácticas."
     if n == 4:
-        guardadas = await _db.saved_practices_session.count_documents({"session_id": session_id})
-        if guardadas == 0:
-            return "Para continuar debes guardar al menos una práctica de interés."
+        postuladas = {a["practica_id"] for a in s.get("applications", [])}
+        if not set(encontradas).issubset(postuladas):
+            faltan = len([p for p in encontradas if p not in postuladas])
+            return (f"Para continuar debes completar la postulación a las 3 prácticas solicitadas. "
+                    f"Faltan {faltan}.")
     if n == 5:
-        if not s.get("applications"):
-            return "Debes iniciar una postulación simulada antes de finalizar la prueba."
+        evs = await _db.interaction_events.find(
+            {"session_id": session_id, "task_number": 5, "event_type": "PRACTICE_VIEWED"}, {"_id": 0}
+        ).to_list(500)
+        revisadas = {e["metadata"].get("practica_id") for e in evs if e["metadata"].get("practica_id")}
+        if len(revisadas) < 3:
+            return (f"Revisa al menos 3 prácticas para finalizar. "
+                    f"Actualmente has revisado {len(revisadas)} de 3.")
     return None
 
 
@@ -507,6 +566,9 @@ def _por_version(sesiones, por_sesion, version):
         "navegaciones_promedio": _prom([t["navigation_count"] for t in tareas]),
         "errores_promedio": _prom([t["error_attempts"] for t in tareas]),
         "filtros_promedio": _prom([len(t.get("used_filters", [])) for t in tareas]),
+        "busquedas_promedio": _prom([t.get("searches_count", 0) for t in tareas]),
+        "practicas_vistas_promedio": _prom([len(s.get("viewed_practices", [])) for s in subset]),
+        "comparadas_promedio": _prom([len(s.get("compared_practices", [])) for s in subset]),
         "interacciones_recomendacion_promedio": _prom([t.get("recommendation_interactions", 0) for t in tareas]),
         "guardadas_promedio": _prom([len(s.get("saved_practices", [])) for s in subset]),
         "postulaciones_promedio": _prom([len(s.get("applications", [])) for s in subset]),
@@ -525,6 +587,15 @@ def _tabla(sesiones, por_sesion):
             "total_activo_segundos": s.get("total_active_seconds"),
             "inactividad_segundos": s.get("inactive_seconds", 0),
             "session_id_corto": s["id"][:8],
+            "vistas": len(s.get("viewed_practices", [])),
+            "guardadas": len(s.get("saved_practices", [])),
+            "comparadas": len(s.get("compared_practices", [])),
+            "postuladas": len(s.get("applications", [])),
+            "busquedas": sum(t.get("searches_count", 0) for t in tareas),
+            "filtros": sum(t.get("filters_count", 0) for t in tareas),
+            "errores": sum(t.get("error_attempts", 0) for t in tareas),
+            "clics": sum(t.get("clicks_count", 0) for t in tareas),
+            "tareas_completadas": len([t for t in tareas if t.get("success")]),
         }
         for t in TAREAS:
             tr = next((x for x in tareas if x["task_number"] == t["numero"]), None)
@@ -582,7 +653,8 @@ async def export_tasks(code: Optional[str] = None):
     w = csv.writer(buf)
     w.writerow(["participant_id", "session_id", "version", "task", "success", "duration_seconds",
                 "active_seconds", "inactive_seconds", "inactivity_pauses",
-                "clicks", "navigation_count", "error_attempts", "filters_used", "recommendations_clicked"])
+                "clicks", "navigation_count", "searches", "filters_count", "practices_viewed",
+                "comparisons_opened", "error_attempts", "filters_used", "recommendations_clicked"])
     for s in sesiones:
         for t in por_sesion.get(s["id"], []):
             w.writerow([s["participant_id"], s["id"], s["version"], f"T{t['task_number']}",
@@ -591,6 +663,8 @@ async def export_tasks(code: Optional[str] = None):
                         "" if t.get("active_seconds") is None else t["active_seconds"],
                         t.get("inactive_seconds", 0), t.get("inactivity_pauses", 0),
                         t.get("clicks_count", 0), t.get("navigation_count", 0),
+                        t.get("searches_count", 0), t.get("filters_count", 0),
+                        t.get("viewed_count", 0), t.get("comparisons_opened", 0),
                         t.get("error_attempts", 0), "|".join(t.get("used_filters", [])),
                         t.get("recommendation_interactions", 0)])
     return Response(buf.getvalue(), media_type="text/csv",
@@ -603,16 +677,19 @@ async def export_summary(code: Optional[str] = None):
     sesiones, por_sesion = await _dataset()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["participant_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s", "total_s",
-                "total_activo_s", "inactividad_s", "completada"])
+    w.writerow(["participant_id", "rol_usm", "session_id", "version", "T1_s", "T2_s", "T3_s", "T4_s", "T5_s",
+                "total_s", "total_activo_s", "inactividad_s", "tareas_completadas", "errores", "clics",
+                "busquedas", "filtros", "vistas", "guardadas", "comparadas", "postuladas", "completada"])
     for f in _tabla(sesiones, por_sesion):
         vals = ["" if f[k] is None else f[k] for k in ("T1", "T2", "T3", "T4", "T5")]
-        w.writerow([f["participant_id"], "Manual" if f["version"] == "manual" else "Predictiva",
+        w.writerow([f["participant_id"], f["participant_id"], f["session_id"],
+                    "Manual" if f["version"] == "manual" else "Predictiva",
                     *vals,
                     "" if f["total_segundos"] is None else f["total_segundos"],
                     "" if f["total_activo_segundos"] is None else f["total_activo_segundos"],
-                    f["inactividad_segundos"],
-                    int(bool(f["completada"]))])
+                    f["inactividad_segundos"], f["tareas_completadas"], f["errores"], f["clics"],
+                    f["busquedas"], f["filtros"], f["vistas"], f["guardadas"], f["comparadas"],
+                    f["postuladas"], int(bool(f["completada"]))])
     return Response(buf.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": "attachment; filename=resumen_participantes.csv"})
 

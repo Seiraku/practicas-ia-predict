@@ -107,13 +107,19 @@ Ruta del participante: **`/prueba`** · Panel del investigador: **`/resultados`*
 
 - Cada participante obtiene una **sesión aislada** (`session_id` UUID) identificada por su **ROL USM**
   (obligatorio en la pantalla inicial, se usa solo para cruzar la prueba con la encuesta SUS). Nada se
-  comparte entre participantes: seleccionadas, guardadas, postulaciones, progreso y tiempos viven en la
-  sesión.
+  comparte entre participantes: encontradas, guardadas, comparación, postulaciones, progreso y tiempos
+  viven en la sesión.
 - La sesión se guarda en `localStorage`, por lo que el participante puede cerrar el navegador y
   continuar la misma sesión.
-- Versión asignada automáticamente de forma **equilibrada** (`manual` / `predictive`) y fija durante
-  toda la prueba; el participante no puede elegirla. El perfil académico es fijo
-  (`Estudiante de Prueba`, no editable).
+- **Experimento ciego**: la condición (`manual` / `predictive`) se asigna automáticamente de forma
+  equilibrada, se mantiene fija y **nunca se muestra al participante** (la API pública no expone el
+  campo `version`, solo el flag `explicaciones_activas`). En el panel del investigador sí se ve.
+- Las 5 tareas son idénticas en ambas condiciones: **T1** encontrar 3 prácticas UX/UI usando
+  búsqueda/filtros y abriendo su detalle · **T2** guardar esas 3 · **T3** agregarlas a la comparación y
+  abrirla · **T4** postular a las 3 · **T5** revisar al menos 3 prácticas. No existe ningún "modo
+  selección": Postular, Guardar y Comparar están directamente en la tarjeta y en el detalle.
+- Al terminar se indica al participante realizar la **encuesta SUS** externa.
+- El perfil académico es fijo (`Estudiante de Prueba`, no editable).
 - **5 tareas obligatorias** con validación en el servidor; el botón "Siguiente tarea" solo avanza si
   se cumple la condición, y cada intento fallido se registra (`error_attempts` +
   evento `TASK_FAILED_ATTEMPT`) con el mensaje específico de lo que falta.
