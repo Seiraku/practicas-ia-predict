@@ -133,7 +133,7 @@ export default function Prueba() {
 
           <ul className="mt-8 space-y-3">
             {[
-              [ClipboardList, "Realizarás 5 tareas guiadas, una después de la otra."],
+              [ClipboardList, "Realizarás 4 tareas guiadas, una después de la otra."],
               [Timer, "El tiempo de cada tarea y el tiempo total se registran automáticamente."],
               [CheckCircle2, "No existen respuestas correctas o incorrectas fuera de las instrucciones de cada tarea."],
             ].map(([Icon, texto]) => (

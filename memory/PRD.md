@@ -1,67 +1,35 @@
-# PRD — UniPrácticas AI
+# UniPrácticas AI — PRD
 
 ## Problema original
-Aplicación web full-stack en español para estudiantes de Ingeniería en Informática que buscan
-prácticas profesionales. Objetivo experimental: comparar **búsqueda manual/tradicional** vs
-**búsqueda con recomendación predictiva** sobre la misma base de prácticas y perfiles, registrando
-todas las interacciones para un estudio de experiencia de usuario. Sin match score, sin fotografías
-de ofertas, sin barra lateral derecha, sin APIs de IA externas ni GPU.
+Plataforma full-stack (React + FastAPI + MongoDB) para estudiantes de Informática que buscan prácticas.
+Dos modos para A/B testing: (1) Manual (buscar/filtrar), (2) Predictivo (recomendador local scikit-learn:
+TF-IDF + Regresión Logística). Incluye "Modo Prueba" para investigación UX no moderada: sesiones aisladas,
+condición ciega (blinding), registro de interacciones/tiempos y exportación CSV/JSON para el panel del investigador.
+
+Idioma de comunicación con el usuario: **español**.
 
 ## Arquitectura
-- Frontend: React + Tailwind + shadcn/ui + lucide-react (Outfit / Karla).
-- Backend: FastAPI, rutas bajo `/api`.
-- Persistencia: MongoDB (`practicas`, `perfiles`, `interacciones_usuario`, `guardadas`,
-  `comparaciones`, `postulaciones`, `config_usuario`).
-- IA local: scikit-learn — TF-IDF + cosine similarity + características estructuradas +
-  Logistic Regression (`random_state=42`, determinista). Archivo `backend/recommender.py`.
+- backend: `server.py`, `recommender.py`, `test_mode.py`, `data_seed.py`
+- frontend: páginas `Dashboard, Explorar, Detalle, Guardadas, Comparar, Postulaciones, Perfil, Admin, Prueba, Resultados`
+- Mongo: `practicas`, `perfiles`, `interacciones_usuario`, `test_sessions`, `task_results`, `interaction_events`
+- Código de investigador/admin: `735044` (RESEARCH_ACCESS_CODE en backend/.env)
+- Sin integraciones de terceros (recomendador local).
 
-## Personas
-1. Perfil 1 — Ciencia de Datos (3º año, Python/SQL/visualización).
-2. Perfil 2 — Front-end (4º año, HTML/CSS/JS/React/Git).
-3. Perfil 3 — Infraestructura y DevOps (3º año, Linux/redes/scripting/Docker).
+## Implementado
+- Portal completo: explorar, guardar, comparar, postular, recomendaciones y explicaciones (modo predictivo).
+- Panel Admin de catálogo (31 prácticas, 8 UX/UI).
+- Modo Prueba aislado y ciego, con heartbeat/inactividad y botón "Saltar tarea" tras 60 s.
+- Panel de Resultados del investigador: resumen, comparación por versión, timeline y exports CSV/JSON.
+- **2026-06 — Tarea 5 retirada del flujo**: el Modo Prueba consta de T1–T4. Se mantiene la fila T5 en
+  `task_results` con `status="not_applicable"`, `duration_seconds=0`, `active_seconds=0`, no saltada y sin éxito,
+  de modo que las tablas/exports conservan la columna T5 en 0 y no afecta el tiempo total ni promedios.
+  Cambios: `TAREAS` (4), `TAREAS_TABLA`, helper `_activas()`, `/finish` ignora `not_applicable`,
+  `_estado` devuelve solo tareas activas, texto de intro "4 tareas guiadas".
+  Sesiones históricas se dejaron intactas por decisión del usuario.
+- **2026-06 — Test flaky resuelto**: el fixture de limpieza de `tests/test_test_mode.py` borraba sesiones de otros
+  workers de xdist; ahora solo borra las sesiones creadas por su propio worker. 23/23 tests en verde.
 
-## Requisitos centrales (estáticos)
-- Dos modos conmutables (manual / predictivo) sobre los mismos datos.
-- Explicabilidad simple ("Recomendado porque…") + panel de transparencia con barras de señales.
-- Registro de interacciones: search, view_detail, save, unsave, compare, uncompare, apply,
-  feedback_positive, feedback_negative, filter, click, move_state, mode_change (con `modo`).
-- Guardar, comparar (máx. 3), postular, feedback, configuración del algoritmo.
-
-## Implementado (junio 2026)
-- **Vista de sesión** en el panel del investigador (`GET /api/test/sessions/{id}/timeline`): recorrido
-  paso a paso con segundo relativo, delta entre eventos, clics, navegación, errores y pausas
-  resaltadas, más tiempos por tarea (total / activo / inactividad).
-- **Aviso de inactividad**: latido cada 20 s, evento `INACTIVITY_DETECTED`, `inactive_seconds`
-  acumulado por sesión y tarea, `active_seconds` = total − inactividad, aviso al participante y
-  columnas de inactividad/tiempo activo en el panel y en los CSV.
-- **Modo Prueba / Evaluación Experimental** (`/prueba`): sesiones aisladas por participante
-  (`session_id` + código anónimo P001…), perfil experimental fijo, 5 tareas obligatorias validadas
-  en servidor con mensajes específicos, cronómetro general y por tarea, registro de eventos
-  (`interaction_events`) y postulación simulada. Panel de investigador (`/resultados`, protegido con
-  `RESEARCH_ACCESS_CODE`) con resumen, métricas por tarea, comparación Manual vs Predictiva, tabla
-  por participante y exportación CSV (resumen, por tarea, eventos) y JSON.
-- Panel "Gestionar datos" (`/admin`): alta, edición y baja de prácticas y perfiles desde la UI, con
-  recálculo inmediato del recomendador (`reload_cache`) y limpieza en cascada al eliminar.
-- 31 prácticas (8 del CSV original + 23 adicionales de informática, 14 relacionadas con UX/UI) y 3 perfiles seedeados.
-- Dashboard con bienvenida, resumen de perfil, KPIs y "Recomendaciones para ti".
-- Explorar con pestañas Manual | Predictivas, buscador y 4 filtros funcionales.
-- Detalle con descripción, responsabilidades, requisitos, beneficios, relacionadas,
-  "¿Por qué es una buena opción para ti?", transparencia colapsable y feedback.
-- Guardadas (tabla con fecha y acciones), Comparación objetiva hasta 3, Mis Postulaciones.
-- Perfil con "Qué aprendió el sistema sobre ti" (confianza alta/media/baja), slider de
-  sensibilidad (Exploratorio/Equilibrado/Preciso), toggle de personalización activa,
-  última actualización del modelo, interacciones consideradas, registro experimental y reset.
-- Acción "Mover a" (Guardadas / Comparación / Postulación) con interacción `move_state`.
-- README con las 9 secciones de documentación solicitadas.
-- Testing: backend 23/23 pruebas OK; flujos de frontend verificados end-to-end.
-
-## Backlog priorizado
-- P1: exportar interacciones a CSV para el análisis del experimento.
-- P1: cronómetro por tarea (éxito/fracaso y tiempo de realización por tarea experimental).
-- P2: modo oscuro y versión móvil optimizada.
-- P2: estados de postulación editables (en revisión, entrevista, cerrada).
-
-## Próximas tareas
-1. Exportación CSV/JSON de `interacciones_usuario` por perfil y modo.
-2. Registro de tareas experimentales con inicio/fin y resultado.
-3. Estados de postulación editables.
+## Backlog
+- P1: Actualizar `README.md` (ejecución, Modo Prueba, panel de investigador, catálogo de 31 prácticas, exports).
+- P2: Preguntar en una línea por qué se saltó una tarea.
+- P2: Umbral de 60 s configurable desde el panel del investigador.

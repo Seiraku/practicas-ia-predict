@@ -41,11 +41,17 @@ TAREAS = [
      "titulo": "Tarea 4: Postular a las prácticas",
      "instruccion": "Postula a las 3 prácticas UX/UI que guardaste.",
      "ayuda": "Usa el botón «Postular» en cada práctica."},
-    {"numero": 5, "clave": "T5", "nombre": "Revisar oportunidades",
-     "titulo": "Tarea 5: Revisar oportunidades",
-     "instruccion": "Explora nuevamente las oportunidades disponibles y revisa al menos 3 prácticas que consideres relevantes para tu perfil.",
-     "ayuda": "Abre el detalle de al menos 3 prácticas durante esta tarea."},
 ]
+
+# Tarea retirada del flujo: se conserva solo como columna en tablas/exportaciones con 0 segundos.
+TAREA_RETIRADA = {"numero": 5, "clave": "T5", "nombre": "Revisar oportunidades",
+                  "titulo": "Tarea 5: Revisar oportunidades", "instruccion": "", "ayuda": ""}
+TAREAS_TABLA = TAREAS + [TAREA_RETIRADA]
+ESTADO_RETIRADO = "not_applicable"
+
+
+def _activas(rows):
+    return [r for r in rows if r.get("status") != ESTADO_RETIRADO]
 
 # Conjunto de prácticas relacionadas con UX/UI definido por el sistema.
 UXUI_IDS = {3, 4, 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26}
@@ -183,7 +189,7 @@ async def _estado(s: dict) -> dict:
     return {
         "sesion": publica,
         "tareas_definicion": TAREAS,
-        "tareas": tareas,
+        "tareas": _activas(tareas),
         "encontradas": s.get("found_practices", []),
         "vistas": s.get("viewed_practices", []),
         "guardadas": s.get("saved_practices", []),
@@ -217,17 +223,19 @@ async def crear_sesion(body: SesionIn):
     }
     await _db.test_sessions.insert_one(dict(doc))
     tareas = []
-    for t in TAREAS:
+    for t in TAREAS_TABLA:
+        retirada = t["numero"] > len(TAREAS)
         tareas.append({
             "id": str(uuid.uuid4()), "session_id": session_id, "participant_id": participant,
             "task_number": t["numero"], "task_name": t["nombre"],
-            "status": "in_progress" if t["numero"] == 1 else "pending",
+            "status": ESTADO_RETIRADO if retirada else ("in_progress" if t["numero"] == 1 else "pending"),
             "start_time": iso() if t["numero"] == 1 else None, "end_time": None,
-            "duration_seconds": None, "clicks_count": 0, "navigation_count": 0,
+            "duration_seconds": 0 if retirada else None, "clicks_count": 0, "navigation_count": 0,
             "success": False, "error_attempts": 0, "selected_practices": [], "skipped": False,
             "used_filters": [], "recommendation_interactions": 0,
             "searches_count": 0, "filters_count": 0, "viewed_count": 0, "comparisons_opened": 0,
-            "inactive_seconds": 0, "inactivity_pauses": 0, "active_seconds": None,
+            "inactive_seconds": 0, "inactivity_pauses": 0,
+            "active_seconds": 0 if retirada else None,
         })
     await _db.task_results.insert_many([dict(t) for t in tareas])
     await _log(session_id, participant, 1, "SESSION_STARTED", "test_intro", {"version": version})
@@ -424,14 +432,6 @@ async def _validar(s: dict) -> Optional[str]:
             faltan = len([p for p in objetivo if p not in postuladas]) or 3
             return (f"Para continuar debes completar la postulación a las 3 prácticas guardadas. "
                     f"Faltan {faltan}.")
-    if n == 5:
-        evs = await _db.interaction_events.find(
-            {"session_id": session_id, "task_number": 5, "event_type": "PRACTICE_VIEWED"}, {"_id": 0}
-        ).to_list(500)
-        revisadas = {e["metadata"].get("practica_id") for e in evs if e["metadata"].get("practica_id")}
-        if len(revisadas) < 3:
-            return (f"Revisa al menos 3 prácticas para finalizar. "
-                    f"Actualmente has revisado {len(revisadas)} de 3.")
     return None
 
 
@@ -514,7 +514,7 @@ async def finalizar(session_id: str):
     await _detectar_inactividad(s)
     s = await _sesion(session_id)
     pendientes = await _db.task_results.count_documents(
-        {"session_id": session_id, "status": {"$nin": ["completed", "skipped"]}})
+        {"session_id": session_id, "status": {"$nin": ["completed", "skipped", ESTADO_RETIRADO]}})
     if pendientes:
         raise HTTPException(400, "Debes completar correctamente la tarea actual antes de continuar.")
     inicio = _parse(s["start_time"])
@@ -562,9 +562,9 @@ async def _dataset():
 
 def _resumen(sesiones, por_sesion):
     completas = [s for s in sesiones if s["completed"]]
-    tareas_todas = [t for s in sesiones for t in por_sesion.get(s["id"], [])]
+    tareas_todas = _activas([t for s in sesiones for t in por_sesion.get(s["id"], [])])
     por_tarea = []
-    for t in TAREAS:
+    for t in TAREAS_TABLA:
         subset = [x for x in tareas_todas if x["task_number"] == t["numero"]]
         exitos = [x for x in subset if x["success"]]
         por_tarea.append({
@@ -590,10 +590,10 @@ def _resumen(sesiones, por_sesion):
 
 def _por_version(sesiones, por_sesion, version):
     subset = [s for s in sesiones if s["version"] == version]
-    tareas = [t for s in subset for t in por_sesion.get(s["id"], [])]
+    tareas = _activas([t for s in subset for t in por_sesion.get(s["id"], [])])
     completas = [s for s in subset if s["completed"]]
     tiempos = {}
-    for t in TAREAS:
+    for t in TAREAS_TABLA:
         st = [x for x in tareas if x["task_number"] == t["numero"] and x["success"]]
         tiempos[t["clave"]] = _prom([x["duration_seconds"] for x in st])
     return {
@@ -609,7 +609,8 @@ def _por_version(sesiones, por_sesion, version):
         "navegaciones_promedio": _prom([t["navigation_count"] for t in tareas]),
         "errores_promedio": _prom([t["error_attempts"] for t in tareas]),
         "tareas_saltadas_total": len([t for t in tareas if t.get("skipped")]),
-        "saltadas_promedio": _prom([len([t for t in por_sesion.get(s["id"], []) if t.get("skipped")]) for s in subset]),
+        "saltadas_promedio": _prom([len([t for t in _activas(por_sesion.get(s["id"], [])) if t.get("skipped")])
+                                    for s in subset]),
         "filtros_promedio": _prom([len(t.get("used_filters", [])) for t in tareas]),
         "busquedas_promedio": _prom([t.get("searches_count", 0) for t in tareas]),
         "practicas_vistas_promedio": _prom([len(s.get("viewed_practices", [])) for s in subset]),
@@ -623,7 +624,8 @@ def _por_version(sesiones, por_sesion, version):
 def _tabla(sesiones, por_sesion):
     filas = []
     for s in sesiones:
-        tareas = por_sesion.get(s["id"], [])
+        todas = por_sesion.get(s["id"], [])
+        tareas = _activas(todas)
         fila = {
             "participant_id": s["participant_id"], "session_id": s["id"], "version": s["version"],
             "completada": s["completed"], "estado": s["status"],
@@ -642,8 +644,8 @@ def _tabla(sesiones, por_sesion):
             "clics": sum(t.get("clicks_count", 0) for t in tareas),
             "tareas_completadas": len([t for t in tareas if t.get("success")]),
         }
-        for t in TAREAS:
-            tr = next((x for x in tareas if x["task_number"] == t["numero"]), None)
+        for t in TAREAS_TABLA:
+            tr = next((x for x in todas if x["task_number"] == t["numero"]), None)
             fila[t["clave"]] = tr["duration_seconds"] if tr else None
             fila[f"{t['clave']}_saltada"] = bool(tr and tr.get("skipped"))
         fila["saltadas"] = len([t for t in tareas if t.get("skipped")])
@@ -688,7 +690,7 @@ async def resultados(x_research_code: Optional[str] = Header(None)):
         "comparacion": [_por_version(sesiones, por_sesion, "manual"),
                         _por_version(sesiones, por_sesion, "predictive")],
         "participantes": _tabla(sesiones, por_sesion),
-        "tareas": TAREAS,
+        "tareas": TAREAS_TABLA,
     }
 
 

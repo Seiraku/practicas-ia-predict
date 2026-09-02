@@ -38,6 +38,9 @@ _mongo = MongoClient(_MONGO_URL)[_DB_NAME]
 UXUI_IDS = {3, 4, 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26}
 
 
+_CREATED = []
+
+
 # ---------------- helpers ----------------
 def _new(version=None, participant_id=None):
     body = {}
@@ -47,7 +50,9 @@ def _new(version=None, participant_id=None):
         body["participant_id"] = participant_id
     r = requests.post(f"{API}/test/sessions", json=body)
     assert r.status_code == 200, r.text
-    return r.json()
+    data = r.json()
+    _CREATED.append(data["sesion"]["id"])
+    return data
 
 
 def _emit(sid, event_type, metadata=None):
@@ -94,7 +99,7 @@ class TestSessionCreationAndBlinding:
         assert s["participant_id"] == "TEST_BLIND1"
         assert s["current_task"] == 1
         assert s["status"] == "in_progress"
-        assert len(st["tareas"]) == 5
+        assert len(st["tareas"]) == 4
         assert st["tareas"][0]["status"] == "in_progress"
         assert st["explicaciones_activas"] is False
         # skip_after_seconds included
@@ -243,7 +248,7 @@ class TestTask4:
         requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 24})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 200
-        assert r.json()["sesion"]["current_task"] == 5
+        assert r.json()["sesion"]["status"] == "ready_to_finish"
 
 
 # ---------------- Skip endpoint ----------------
@@ -275,18 +280,14 @@ class TestSkip:
             {"session_id": sid, "event_type": "TASK_SKIPPED", "task_number": 1})
         assert ev >= 1
 
-    def test_skip_t5_leads_to_ready_and_finish_ok(self):
+    def test_skip_t4_leads_to_ready_and_finish_ok(self):
         st = _new(version="manual", participant_id="TEST_SKIP5")
         sid = st["sesion"]["id"]
-        # avanzar hasta T5 saltando tarea a tarea
+        # saltar todas las tareas del flujo (T1 a T4)
         for n in (1, 2, 3, 4):
             _age_task(sid, n, seconds_ago=90)
             r = requests.post(f"{API}/test/sessions/{sid}/skip")
             assert r.status_code == 200, f"skip T{n} failed: {r.text}"
-        # ahora en T5, saltar
-        _age_task(sid, 5, seconds_ago=90)
-        r = requests.post(f"{API}/test/sessions/{sid}/skip")
-        assert r.status_code == 200, r.text
         assert r.json()["sesion"]["status"] == "ready_to_finish"
         # finalizar aun con tareas saltadas
         r = requests.post(f"{API}/test/sessions/{sid}/finish")
@@ -361,12 +362,19 @@ class TestRegression:
         for pid in (22, 23, 24):
             requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": pid})
         assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
-        for pid in [1, 2, 5]:
-            _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
-        assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
         r = requests.post(f"{API}/test/sessions/{sid}/finish")
         assert r.status_code == 200
         assert r.json()["sesion"]["completed"] is True
+
+    def test_t5_retirada_con_cero_segundos(self):
+        st = _new(version="manual", participant_id="TEST_T5CERO")
+        sid = st["sesion"]["id"]
+        assert [t["task_number"] for t in st["tareas"]] == [1, 2, 3, 4]
+        assert len(st["tareas_definicion"]) == 4
+        r = requests.get(f"{API}/test/results", headers={"x-research-code": RESEARCH_CODE})
+        fila = next(p for p in r.json()["participantes"] if p["participant_id"] == "TEST_T5CERO")
+        assert fila["T5"] == 0
+        assert fila["T5_saltada"] is False
 
 
 # ---------------- Isolation ----------------
@@ -388,9 +396,8 @@ class TestIsolation:
 @pytest.fixture(scope="session", autouse=True)
 def _cleanup():
     yield
-    # borrar sesiones TEST_ y sus datos
-    sids = [s["id"] for s in _mongo.test_sessions.find(
-        {"participant_id": {"$regex": "^TEST_"}}, {"id": 1})]
+    # borrar solo las sesiones creadas por este worker
+    sids = list(_CREATED)
     if sids:
         _mongo.test_sessions.delete_many({"id": {"$in": sids}})
         _mongo.task_results.delete_many({"session_id": {"$in": sids}})
