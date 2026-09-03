@@ -73,17 +73,25 @@ def _age_task(session_id, task_number, seconds_ago=90):
     )
 
 
-def _complete_task_1(sid, uxui_ids=(19, 20, 21)):
-    _emit(sid, "SEARCH", {"q": "UX"})
-    for pid in uxui_ids:
-        _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
+HABILIDAD = "Investigación UX"
+OBJETIVO = (19, 22, 25)  # UX/UI con "proyectos para portafolio"
+
+
+def _agregar_habilidad(sid, valor=HABILIDAD):
+    return requests.post(f"{API}/test/sessions/{sid}/profile",
+                         json={"campo": "habilidades", "valor": valor, "accion": "add"})
+
+
+def _complete_task_1(sid):
+    r = _agregar_habilidad(sid)
+    assert r.status_code == 200, r.text
     r = requests.post(f"{API}/test/sessions/{sid}/advance")
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def _save_and_complete_t2(sid, saved_ids=(22, 23, 24)):
-    for pid in saved_ids:
+def _marcar_y_completar_t2(sid, ids=OBJETIVO):
+    for pid in ids:
         requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
     r = requests.post(f"{API}/test/sessions/{sid}/advance")
     assert r.status_code == 200, r.text
@@ -102,18 +110,18 @@ class TestSessionCreationAndBlinding:
         assert len(st["tareas"]) == 4
         assert st["tareas"][0]["status"] == "in_progress"
         assert st["explicaciones_activas"] is False
-        # skip_after_seconds included
         assert st["skip_after_seconds"] == 60
+        # perfil aislado por sesión, sin la habilidad objetivo
+        assert HABILIDAD not in st["perfil"]["habilidades"]
 
     def test_task_texts_are_updated(self):
         st = _new(version="manual", participant_id="TEST_TXT1")
         defs = {t["clave"]: t for t in st["tareas_definicion"]}
-        # T1: instrucción incluye "detalle" + "portafolio" o "transporte"
-        t1i = defs["T1"]["instruccion"].lower()
-        assert "detalle" in t1i and ("portafolio" in t1i or "transporte" in t1i), t1i
-        # T2: "No es necesario que sean las mismas"
+        assert "investigación ux" in defs["T1"]["instruccion"].lower()
         t2i = defs["T2"]["instruccion"].lower()
-        assert "no es necesario" in t2i and "mismas" in t2i, t2i
+        assert "me interesa" in t2i and "portafolio" in t2i
+        assert "me interesa" in defs["T3"]["instruccion"].lower()
+        assert "2 de las 3" in defs["T4"]["instruccion"].lower()
 
     def test_predictive_flag_only(self):
         st = _new(version="predictive", participant_id="TEST_BLIND2")
@@ -135,85 +143,107 @@ class TestSessionCreationAndBlinding:
         assert len(r["items"]) > 0
 
 
-# ---------------- Task 1: UX/UI discovery ----------------
+# ---------------- Task 1: editar el perfil ----------------
 class TestTask1:
-    def test_requires_search_or_filter(self):
+    def test_requires_target_skill(self):
         st = _new(version="manual", participant_id="TEST_T1A")
         sid = st["sesion"]["id"]
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        d = r.json()["detail"].lower()
-        assert "buscador" in d or "filtro" in d
+        assert "investigación ux" in r.json()["detail"].lower()
 
-    def test_requires_3_uxui_practices(self):
+    def test_other_skill_does_not_complete(self):
         st = _new(version="manual", participant_id="TEST_T1B")
         sid = st["sesion"]["id"]
-        _emit(sid, "SEARCH", {"q": "UX"})
+        assert _agregar_habilidad(sid, "Motion design").status_code == 200
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "0 de 3" in r.json()["detail"]
 
-    def test_non_uxui_practices_do_not_count(self):
+    def test_completes_after_adding_skill(self):
         st = _new(version="manual", participant_id="TEST_T1C")
         sid = st["sesion"]["id"]
-        _emit(sid, "SEARCH", {"q": "algo"})
-        for pid in [1, 2, 5]:
-            _emit(sid, "PRACTICE_VIEWED", {"practica_id": pid})
-        r = requests.post(f"{API}/test/sessions/{sid}/advance")
-        assert r.status_code == 400
-        assert "0 de 3" in r.json()["detail"]
-        s = requests.get(f"{API}/test/sessions/{sid}").json()
-        assert s["encontradas"] == []
-
-    def test_completes_with_3_uxui(self):
-        st = _new(version="manual", participant_id="TEST_T1E")
-        sid = st["sesion"]["id"]
-        _complete_task_1(sid, (19, 20, 21))
+        _complete_task_1(sid)
         s = requests.get(f"{API}/test/sessions/{sid}").json()
         assert s["sesion"]["current_task"] == 2
-        assert set(s["encontradas"]) == {19, 20, 21}
+        assert HABILIDAD in s["perfil"]["habilidades"]
+
+    def test_profile_edits_are_logged_and_removable(self):
+        st = _new(version="manual", participant_id="TEST_T1D")
+        sid = st["sesion"]["id"]
+        _agregar_habilidad(sid, "Design ops")
+        r = requests.post(f"{API}/test/sessions/{sid}/profile",
+                          json={"campo": "habilidades", "valor": "Design ops", "accion": "remove"})
+        assert r.status_code == 200
+        assert "Design ops" not in r.json()["perfil"]["habilidades"]
+        evs = _mongo.interaction_events.count_documents(
+            {"session_id": sid, "event_type": {"$in": ["PROFILE_SKILL_ADDED", "PROFILE_SKILL_REMOVED"]}})
+        assert evs == 2
+
+    def test_duplicate_skill_rejected(self):
+        st = _new(version="manual", participant_id="TEST_T1E")
+        sid = st["sesion"]["id"]
+        _agregar_habilidad(sid)
+        r = _agregar_habilidad(sid)
+        assert r.status_code == 400
 
 
-# ---------------- Task 2: guardar 3 UX/UI (no necesariamente las mismas) ----------------
-class TestTask2Flexible:
-    def test_saving_non_uxui_does_not_complete(self):
+# ---------------- Task 2: «Me interesa» con proyectos para portafolio ----------------
+class TestTask2Interest:
+    def test_practices_without_portfolio_do_not_count(self):
         st = _new(version="manual", participant_id="TEST_T2A")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (19, 20, 21))
-        for pid in [1, 5, 27]:  # ninguna UX/UI
+        _complete_task_1(sid)
+        for pid in (20, 21, 23):  # UX/UI sin proyectos para portafolio
             requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": pid})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
         d = r.json()["detail"]
-        assert "guardar 3 prácticas relacionadas con UX/UI" in d
-        assert "0 de 3" in d
+        assert "portafolio" in d and "0 de 3" in d
 
-    def test_can_save_different_uxui_than_t1(self):
-        """Abre 19,20,21 en T1 y guarda 22,23,24 en T2 → avanza."""
+    def test_three_portfolio_practices_complete(self):
         st = _new(version="manual", participant_id="TEST_T2B")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (19, 20, 21))
-        _save_and_complete_t2(sid, (22, 23, 24))
+        _complete_task_1(sid)
+        _marcar_y_completar_t2(sid)
         s = requests.get(f"{API}/test/sessions/{sid}").json()
         assert s["sesion"]["current_task"] == 3
-        assert set(s["guardadas"]) >= {22, 23, 24}
+        assert set(s["guardadas"]) >= set(OBJETIVO)
+
+    def test_predictive_reorders_similar_practices(self):
+        st = _new(version="predictive", participant_id="TEST_T2C")
+        sid = st["sesion"]["id"]
+        _complete_task_1(sid)
+        requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": 19})
+        items = requests.get(f"{API}/test/sessions/{sid}/practices").json()["items"]
+        similares = [i["id"] for i in items if i.get("similar_a_marcadas")]
+        assert similares, "el modo predictivo debe marcar prácticas parecidas"
+        # las parecidas quedan al inicio del listado
+        primeros = [i["id"] for i in items[:len(similares)]]
+        assert set(primeros) == set(similares)
+
+    def test_manual_keeps_catalog_order(self):
+        st = _new(version="manual", participant_id="TEST_T2D")
+        sid = st["sesion"]["id"]
+        _complete_task_1(sid)
+        requests.post(f"{API}/test/sessions/{sid}/saved", json={"practica_id": 19})
+        items = requests.get(f"{API}/test/sessions/{sid}/practices").json()["items"]
+        ids = [i["id"] for i in items]
+        assert ids == sorted(ids)
+        assert all("similar_a_marcadas" not in i for i in items)
 
 
-# ---------------- Task 3: comparar guardadas ----------------
+# ---------------- Task 3: comparar las marcadas ----------------
 class TestTask3:
-    def test_requires_3_saved_in_comparison_and_view(self):
+    def test_requires_3_in_comparison_and_view(self):
         st = _new(version="manual", participant_id="TEST_T3A")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (19, 20, 21))
-        _save_and_complete_t2(sid, (22, 23, 24))  # guardadas ≠ T1
-        # sin comparación
+        _complete_task_1(sid)
+        _marcar_y_completar_t2(sid)
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "guardadas" in r.json()["detail"].lower()
-        # comparar sólo las guardadas
-        for pid in (22, 23, 24):
+        assert "comparación" in r.json()["detail"].lower()
+        for pid in OBJETIVO:
             requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
-        # falta COMPARISON_VIEWED
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
         _emit(sid, "COMPARISON_VIEWED", {})
@@ -222,33 +252,33 @@ class TestTask3:
         assert r.json()["sesion"]["current_task"] == 4
 
 
-# ---------------- Task 4: postular guardadas ----------------
+# ---------------- Task 4: postular a 2 de 3 ----------------
 class TestTask4:
     def _to_t4(self, sid):
-        _complete_task_1(sid, (19, 20, 21))
-        _save_and_complete_t2(sid, (22, 23, 24))
-        for pid in (22, 23, 24):
+        _complete_task_1(sid)
+        _marcar_y_completar_t2(sid)
+        for pid in OBJETIVO:
             requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
         _emit(sid, "COMPARISON_VIEWED", {})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
-        assert r.status_code == 200
+        assert r.status_code == 200, r.text
 
-    def test_requires_apply_to_saved(self):
+    def test_requires_two_applications(self):
         st = _new(version="manual", participant_id="TEST_T4A")
         sid = st["sesion"]["id"]
         self._to_t4(sid)
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "Faltan 3" in r.json()["detail"]
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 22})
+        assert "0 de 2" in r.json()["detail"]
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": OBJETIVO[0]})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 400
-        assert "Faltan 2" in r.json()["detail"]
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 23})
-        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": 24})
+        assert "1 de 2" in r.json()["detail"]
+        requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": OBJETIVO[1]})
         r = requests.post(f"{API}/test/sessions/{sid}/advance")
         assert r.status_code == 200
         assert r.json()["sesion"]["status"] == "ready_to_finish"
+
 
 
 # ---------------- Skip endpoint ----------------
@@ -353,18 +383,29 @@ class TestRegression:
     def test_full_happy_path_no_skip(self):
         st = _new(version="manual", participant_id="TEST_HAPPY")
         sid = st["sesion"]["id"]
-        _complete_task_1(sid, (19, 20, 21))
-        _save_and_complete_t2(sid, (22, 23, 24))
-        for pid in (22, 23, 24):
+        _complete_task_1(sid)
+        _marcar_y_completar_t2(sid)
+        for pid in OBJETIVO:
             requests.post(f"{API}/test/sessions/{sid}/compare", json={"practica_id": pid})
         _emit(sid, "COMPARISON_VIEWED", {})
         assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
-        for pid in (22, 23, 24):
+        for pid in OBJETIVO[:2]:
             requests.post(f"{API}/test/sessions/{sid}/apply", json={"practica_id": pid})
         assert requests.post(f"{API}/test/sessions/{sid}/advance").status_code == 200
         r = requests.post(f"{API}/test/sessions/{sid}/finish")
         assert r.status_code == 200
         assert r.json()["sesion"]["completed"] is True
+
+    def test_portal_profile_attributes_editable(self):
+        antes = next(p for p in requests.get(f"{API}/profiles").json() if p["id"] == 2)
+        nuevas = list(antes["habilidades"]) + ["Design ops"]
+        r = requests.put(f"{API}/profiles/2/attributes",
+                         json={"habilidades": nuevas, "intereses": antes["intereses"]})
+        assert r.status_code == 200, r.text
+        assert "Design ops" in r.json()["habilidades"]
+        # revertir
+        requests.put(f"{API}/profiles/2/attributes",
+                     json={"habilidades": antes["habilidades"], "intereses": antes["intereses"]})
 
     def test_t5_retirada_con_cero_segundos(self):
         st = _new(version="manual", participant_id="TEST_T5CERO")

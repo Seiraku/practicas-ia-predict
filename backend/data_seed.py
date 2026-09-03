@@ -369,7 +369,7 @@ PERFIL_PRUEBA = {
         "Figma", "Prototipado", "Accesibilidad",
     ],
     "intereses": [
-        "Front-end", "Diseño UX", "Investigación UX", "UX/UI",
+        "Front-end", "Diseño UX", "UX/UI",
     ],
     "preferencias": {
         "modalidad": "Remoto, Híbrido o Presencial",

@@ -69,7 +69,7 @@ export const TestBar = ({ estado, definicion, onSiguiente, onSaltar, mensaje, ca
             disabled={cargando}
             className="rounded-full bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800 disabled:bg-slate-300"
           >
-            {listo ? "Finalizar prueba" : numero === definicion.length ? "Completar tarea 5" : "Siguiente tarea"}
+            {listo ? "Finalizar prueba" : numero === definicion.length ? "Completar tarea" : "Siguiente tarea"}
           </button>
           {!listo && tiempoTarea >= (estado.skip_after_seconds || 60) && (
             <button

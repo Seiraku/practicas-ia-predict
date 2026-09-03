@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Search, Bookmark, BookmarkCheck, Send, Columns3, ChevronDown, ArrowLeft, MapPin, Clock, Building2, Trash2 } from "lucide-react";
+import { Search, Heart, HeartHandshake, Send, Columns3, ChevronDown, ArrowLeft, MapPin, Clock, Building2, Trash2, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { Filters } from "@/components/Filters";
+import { TestProfile } from "@/components/test/TestProfile";
 import { compararPractica, detallePractica, guardarPractica, listarPracticas, postularPractica, registrarEvento, testApi } from "@/lib/testApi";
 import { toast } from "sonner";
 
@@ -109,14 +110,14 @@ export const TestExplorer = ({ estado, onEstado }) => {
     }
   };
 
-  const quitarGuardada = async (id) => {
+  const quitarInteres = async (id) => {
     await testApi.delete(`/sessions/${sessionId}/saved/${id}`);
     await onEstado();
   };
 
-  const onGuardar = async (id) => {
+  const onInteresa = async (id) => {
     await guardarPractica(sessionId, id, origen());
-    toast.success("Práctica guardada en tu sesión de prueba");
+    toast.success("Añadida a «Me interesa»");
     await onEstado();
   };
 
@@ -126,7 +127,7 @@ export const TestExplorer = ({ estado, onEstado }) => {
     await onEstado();
   };
 
-  const guardadas = estado.guardadas || [];
+  const interesan = estado.guardadas || [];
   const comparacion = estado.comparacion || [];
   const postuladas = (estado.postulaciones || []).map((a) => a.practica_id);
   const resolver = (id) => catalogo.find((p) => p.id === id) || items.find((p) => p.id === id);
@@ -161,11 +162,11 @@ export const TestExplorer = ({ estado, onEstado }) => {
               <Send size={14} /> {postuladas.includes(detalle.id) ? "Postulación iniciada" : "Postular"}
             </button>
             <button
-              data-testid={`test-detail-save-${detalle.id}`}
-              onClick={() => onGuardar(detalle.id)}
+              data-testid={`test-detail-interest-${detalle.id}`}
+              onClick={() => onInteresa(detalle.id)}
               className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors duration-200 hover:border-blue-600 hover:text-blue-700"
             >
-              {guardadas.includes(detalle.id) ? <BookmarkCheck size={14} className="text-blue-700" /> : <Bookmark size={14} />} Guardar
+              {interesan.includes(detalle.id) ? <HeartHandshake size={14} className="text-blue-700" /> : <Heart size={14} />} Me interesa
             </button>
             <button
               data-testid={`test-detail-compare-${detalle.id}`}
@@ -264,6 +265,14 @@ export const TestExplorer = ({ estado, onEstado }) => {
         <span className="rounded-full bg-slate-100 px-2.5 py-1">{p.modalidad}</span>
         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1"><Clock size={12} /> {p.duracion}</span>
         <span className="rounded-full border border-slate-200 px-2.5 py-1">{p.tipo_practica}</span>
+        {explicaciones && p.similar_a_marcadas && (
+          <span
+            data-testid={`test-similar-badge-${p.id}`}
+            className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-indigo-800"
+          >
+            <Sparkles size={12} /> Parecida a lo que te interesa
+          </span>
+        )}
       </div>
 
       <p className="text-sm leading-relaxed text-slate-600">
@@ -285,11 +294,11 @@ export const TestExplorer = ({ estado, onEstado }) => {
           <Send size={13} /> {postuladas.includes(p.id) ? "Postulada" : "Postular"}
         </button>
         <button
-          data-testid={`test-save-${p.id}`}
-          onClick={() => onGuardar(p.id)}
+          data-testid={`test-interest-${p.id}`}
+          onClick={() => onInteresa(p.id)}
           className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors duration-200 hover:border-blue-600 hover:text-blue-700"
         >
-          {guardadas.includes(p.id) ? <BookmarkCheck size={14} className="text-blue-700" /> : <Bookmark size={14} />} Guardar
+          {interesan.includes(p.id) ? <HeartHandshake size={14} className="text-blue-700" /> : <Heart size={14} />} Me interesa
         </button>
         <button
           data-testid={`test-compare-${p.id}`}
@@ -315,8 +324,9 @@ export const TestExplorer = ({ estado, onEstado }) => {
 
   const pestañas = [
     { key: "oportunidades", label: "Oportunidades" },
-    { key: "guardadas", label: `Guardadas (${guardadas.length})` },
+    { key: "interes", label: `Me interesa (${interesan.length})` },
     { key: "comparacion", label: `Comparación (${comparacion.length})` },
+    { key: "perfil", label: "Mi perfil" },
   ];
 
   const FILAS_COMPARACION = [
@@ -376,7 +386,7 @@ export const TestExplorer = ({ estado, onEstado }) => {
             <span data-testid="test-viewed-count" className="rounded-full bg-slate-100 px-3 py-1">
               Revisadas: {(estado.vistas || []).length}
             </span>
-            <span className="rounded-full bg-slate-100 px-3 py-1">Guardadas: {guardadas.length}</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1">Me interesa: {interesan.length}</span>
             <span className="rounded-full bg-slate-100 px-3 py-1">Postulaciones: {postuladas.length}</span>
           </div>
 
@@ -386,25 +396,25 @@ export const TestExplorer = ({ estado, onEstado }) => {
         </>
       )}
 
-      {vista === "guardadas" && (
-        <div className="space-y-4" data-testid="test-saved-view">
-          {guardadas.length === 0 ? (
+      {vista === "interes" && (
+        <div className="space-y-4" data-testid="test-interest-view">
+          {interesan.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">
-              Todavía no has guardado prácticas.
+              Todavía no has marcado prácticas con «Me interesa».
             </p>
           ) : (
             <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-              {guardadas.map((id) => {
+              {interesan.map((id) => {
                 const p = resolver(id);
                 return p ? (
                   <div key={id} className="space-y-2">
                     <Tarjeta p={p} />
                     <button
-                      data-testid={`test-unsave-${id}`}
-                      onClick={() => quitarGuardada(id)}
+                      data-testid={`test-uninterest-${id}`}
+                      onClick={() => quitarInteres(id)}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition-colors duration-200 hover:text-rose-600"
                     >
-                      <Trash2 size={12} /> Quitar de guardadas
+                      <Trash2 size={12} /> Quitar de «Me interesa»
                     </button>
                   </div>
                 ) : null;
@@ -413,6 +423,8 @@ export const TestExplorer = ({ estado, onEstado }) => {
           )}
         </div>
       )}
+
+      {vista === "perfil" && <TestProfile estado={estado} onEstado={onEstado} />}
 
       {vista === "comparacion" && (
         <div data-testid="test-comparison-view">

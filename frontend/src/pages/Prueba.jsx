@@ -180,12 +180,12 @@ export default function Prueba() {
             Comenzar prueba
           </button>
           <p className="mt-4 text-xs leading-relaxed text-slate-500">
-            No se solicita información personal sensible. El perfil académico utilizado durante la prueba
-            es fijo (Estudiante de Prueba · Ingeniería en Informática · UX/UI Developer) y no puede
-            modificarse. Todos los datos registrados se utilizan únicamente para fines de investigación de
-            una memoria de título: se emplean solo para comparar los resultados de esta prueba con las
-            respuestas de la encuesta SUS, y no serán utilizados para ningún otro propósito ni compartidos
-            sin tu consentimiento previo.
+            No se solicita información personal sensible. Durante la prueba trabajarás con un perfil
+            académico de referencia (Estudiante de Prueba · Ingeniería en Informática · UX/UI Developer),
+            cuyas habilidades e intereses podrás ajustar cuando la tarea lo indique. Todos los datos
+            registrados se utilizan únicamente para fines de investigación de una memoria de título: se
+            emplean solo para comparar los resultados de esta prueba con las respuestas de la encuesta SUS,
+            y no serán utilizados para ningún otro propósito ni compartidos sin tu consentimiento previo.
           </p>
         </div>
       </div>
@@ -271,7 +271,7 @@ export default function Prueba() {
       </main>
       <footer className="border-t border-slate-200 bg-white py-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4 px-4 text-xs text-slate-500 sm:px-6">
-          <span>Sesión {estado.sesion.id.slice(0, 8)} · perfil experimental fijo</span>
+          <span>Sesión {estado.sesion.id.slice(0, 8)} · perfil experimental de referencia</span>
           {estado.sesion.inactive_seconds > 0 && (
             <span data-testid="inactivity-total">Inactividad registrada: {estado.sesion.inactive_seconds} s</span>
           )}

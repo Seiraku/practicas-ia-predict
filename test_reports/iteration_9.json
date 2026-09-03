@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend E2E de Modo Prueba (4 tareas) + persistencia de /perfil + panel /resultados. Toda la especificación funcional pasa: intro '4 tareas', 'Tarea 1 de 4', validación T1 (habilidad «Investigación UX»), pestaña 'Mi perfil' agrega chip y avanza, T2 con portfolio (20/21/23 → 0 de 3 con mensaje 'portafolio'; luego 19/22/25 avanzan), pestaña 'Me interesa (n)', enlace 'Quitar de «Me interesa»', T3 comparación de las 3, T4 '1 de 2' luego finalización 'Prueba completada · 4 de 4'. Sin palabras prohibidas ('IA', 'Predictiva', 'Manual') en toda la sesión de prueba. /perfil persiste habilidades e intereses tras recargar (verificado también vía GET /api/profiles/1). /resultados con código 735044 carga resumen, métricas por tarea con fila T5 en 0, comparación por versión y tabla por participante con columnas T1-T5(s). Se detectó 1 bug menor de copy en TestBar.jsx.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "TestBar.jsx",
+        "issue": "En la última tarea (Tarea 4 de 4) el botón muestra literalmente 'Completar tarea 5'. La condición `numero === definicion.length ? 'Completar tarea 5' : 'Siguiente tarea'` quedó con el texto viejo cuando aún había 5 tareas. Ahora que hay 4 tareas y la sesión pasa a estado 'ready_to_finish' recién tras completar T4, el botón correcto debería ser 'Siguiente tarea' (o 'Completar tarea') en T4, y luego 'Finalizar prueba' (que ya está bien) cuando `listo` es true.",
+        "selector": "[data-testid=\"next-task-btn\"]",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_test_mode.py"],
+  "action_items": [
+    "En /app/frontend/src/components/test/TestBar.jsx línea ~72, cambiar el literal 'Completar tarea 5' por 'Siguiente tarea' (o 'Completar tarea'). Con 4 tareas, la sesión aún necesita un /advance en T4 antes de pasar a ready_to_finish, así que el texto 'Completar tarea 5' se muestra al usuario final durante T4."
+  ],
+  "critical_code_review_comments": [
+    "TestBar.jsx tiene copy obsoleto ligado al número de tareas: usar `numero === definicion.length` sigue siendo válido, pero el texto no debe mencionar 'tarea 5'.",
+    "AppContext.usuarioId = 1 por defecto; funcional pero conviene documentarlo (Perfil 1 es el usado por el portal público).",
+    "Cegado del modo prueba correcto: /prueba no envuelve en <Portal>, evitando la barra de navegación con 'Manual/Predictiva'."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only run)", "frontend": "~95% (todo el flujo funcional pasa; 1 bug de copy)"},
+  "test_credentials": "Investigador /resultados: 735044. Participantes de prueba usados: 20208xxxx-8 (aleatorios).",
+  "seed_data_creation": "Se creó una sesión completa 20208xxxx-8 en Modo Prueba (queda en la BD como parte del muestreo del panel). Se añadieron temporalmente TEST_HabilidadX y TEST_InteresY al Perfil 1 y luego se limpiaron vía PUT /api/profiles/1/attributes; el perfil quedó restaurado.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Los IDs UX/UI con 'proyectos para portafolio' comprobados en runtime son 19, 22 y 25 (7 y 13 también son válidos según spec). Para iniciar sesión limpia: page.evaluate(\"localStorage.removeItem('uniprac_test_session')\") antes de goto /prueba. El endpoint /api/profiles/1/attributes reemplaza (no hace merge) - Perfil.jsx envía la lista completa cada vez.",
+  "rca of the issue": "TestBar.jsx conservaba el texto 'Completar tarea 5' de una versión anterior con 5 tareas. Con 4 tareas la última tarea real es T4, y el botón principal en T4 muestra al usuario 'Completar tarea 5' antes de pasar a 'Finalizar prueba'. Fix trivial: reemplazar el literal por 'Siguiente tarea' o 'Completar tarea' en la línea 72 de /app/frontend/src/components/test/TestBar.jsx."
+}

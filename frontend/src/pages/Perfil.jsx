@@ -3,7 +3,7 @@ import { api } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { RotateCcw, Activity } from "lucide-react";
+import { RotateCcw, Activity, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
 const NIVELES = ["exploratorio", "equilibrado", "preciso"];
@@ -24,6 +24,22 @@ export default function Perfil() {
   const { perfil, usuarioId, config, actualizarConfig, version, bump } = useApp();
   const [signals, setSignals] = useState(null);
   const [metrics, setMetrics] = useState(null);
+  const [nuevos, setNuevos] = useState({ habilidades: "", intereses: "" });
+
+  const guardarAtributos = async (campo, valores) => {
+    const payload = {
+      habilidades: perfil?.habilidades || [],
+      intereses: perfil?.intereses || [],
+      [campo]: valores,
+    };
+    try {
+      await api.put(`/profiles/${usuarioId}/attributes`, payload);
+      toast.success("Perfil actualizado");
+      bump();
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "No se pudo actualizar el perfil");
+    }
+  };
 
   useEffect(() => {
     Promise.all([api.get(`/profile/${usuarioId}/signals`), api.get(`/metrics/${usuarioId}`)]).then(([s, m]) => {
@@ -65,22 +81,65 @@ export default function Perfil() {
           ))}
         </div>
         <div className="mt-6 grid gap-6 sm:grid-cols-2">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-slate-500">Habilidades</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(perfil?.habilidades || []).map((h) => (
-                <span key={h} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">{h}</span>
-              ))}
+          {[
+            ["habilidades", "Habilidades", "Ej: Investigación UX"],
+            ["intereses", "Intereses", "Ej: Diseño de interfaces"],
+          ].map(([campo, titulo, placeholder]) => (
+            <div key={campo} data-testid={`profile-edit-${campo}`}>
+              <p className="text-xs uppercase tracking-wide text-slate-500">{titulo}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(perfil?.[campo] || []).map((h) => (
+                  <span
+                    key={h}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${
+                      campo === "habilidades"
+                        ? "bg-slate-100 text-slate-700"
+                        : "border border-blue-100 bg-blue-50 text-blue-800"
+                    }`}
+                  >
+                    {h}
+                    <button
+                      data-testid={`profile-remove-${h}`}
+                      onClick={() => guardarAtributos(campo, (perfil[campo] || []).filter((x) => x !== h))}
+                      className="text-slate-400 transition-colors duration-200 hover:text-rose-600"
+                      aria-label={`Quitar ${h}`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <form
+                className="mt-3 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const valor = nuevos[campo].trim();
+                  if (!valor) return;
+                  if ((perfil?.[campo] || []).some((x) => x.toLowerCase() === valor.toLowerCase())) {
+                    toast.error(`«${valor}» ya está en tu perfil`);
+                    return;
+                  }
+                  setNuevos((n) => ({ ...n, [campo]: "" }));
+                  guardarAtributos(campo, [...(perfil?.[campo] || []), valor]);
+                }}
+              >
+                <input
+                  data-testid={`profile-input-${campo}`}
+                  value={nuevos[campo]}
+                  onChange={(e) => setNuevos((n) => ({ ...n, [campo]: e.target.value }))}
+                  placeholder={placeholder}
+                  className="min-w-0 flex-1 rounded-full border border-slate-200 px-4 py-2 text-sm outline-none transition-colors duration-200 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                />
+                <button
+                  type="submit"
+                  data-testid={`profile-add-${campo}`}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-blue-800"
+                >
+                  <Plus size={14} /> Agregar
+                </button>
+              </form>
             </div>
-          </div>
-          <div>
-            <p className="text-xs uppercase tracking-wide text-slate-500">Intereses</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(perfil?.intereses || []).map((h) => (
-                <span key={h} className="rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs text-blue-800">{h}</span>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
       </section>
 

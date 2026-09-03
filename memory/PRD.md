@@ -34,7 +34,20 @@ Idioma de comunicación con el usuario: **español**.
   Figma, Prototipado, Accesibilidad; intereses = Front-end, Diseño UX, Investigación UX, UX/UI
   (`data_seed.py` + migración aplicada a la colección `perfiles`).
 
+- **2026-06 — Modo Prueba rediseñado (4 tareas nuevas) + perfil editable**:
+  - «Guardadas» renombrado a «Me interesa» en todo el Modo Prueba (botones, pestaña, contador, textos).
+  - Perfil aislado por sesión (`test_sessions.perfil`) editable desde la pestaña «Mi perfil»
+    (`POST /api/test/sessions/{id}/profile`, eventos PROFILE_SKILL_/PROFILE_INTEREST_ADDED|REMOVED).
+    Alimenta las recomendaciones del modo predictivo.
+  - T1: agregar la habilidad «Investigación UX» (quitada del perfil inicial de la prueba).
+  - T2: marcar «Me interesa» en 1 práctica de diseño con «proyectos para portafolio» + 2 parecidas
+    (IDs objetivo 7, 13, 19, 22, 25). En predictivo la lista se reordena y marca `similar_a_marcadas`.
+  - T3: comparar las 3 marcadas. T4: postular a 2 de las 3.
+  - Portal normal: `PUT /api/profiles/{id}/attributes` y edición de habilidades/intereses en `/perfil`
+    (sin recálculo forzado de recomendaciones, solo persistencia).
+  - Verificado: 27/27 pytest backend + E2E frontend (iteration_9.json, bug de copy en TestBar corregido).
+
 ## Backlog
-- P1: Actualizar `README.md` (ejecución, Modo Prueba, panel de investigador, catálogo de 31 prácticas, exports).
+- P1: Actualizar `README.md` (ejecución, Modo Prueba, panel de investigador, catálogo, exports).
 - P2: Preguntar en una línea por qué se saltó una tarea.
 - P2: Umbral de 60 s configurable desde el panel del investigador.

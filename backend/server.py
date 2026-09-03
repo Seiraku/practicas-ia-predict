@@ -156,6 +156,23 @@ async def profiles():
     return PERFILES_CACHE
 
 
+class AtributosPerfilIn(BaseModel):
+    habilidades: List[str] = []
+    intereses: List[str] = []
+
+
+@api.put("/profiles/{usuario_id}/attributes")
+async def actualizar_atributos_perfil(usuario_id: int, body: AtributosPerfilIn):
+    perfil_por_id(usuario_id)
+    limpio = {
+        "habilidades": [h.strip() for h in body.habilidades if h.strip()][:20],
+        "intereses": [i.strip() for i in body.intereses if i.strip()][:20],
+    }
+    await db.perfiles.update_one({"id": usuario_id}, {"$set": limpio})
+    await reload_cache()
+    return perfil_por_id(usuario_id)
+
+
 @api.get("/facets")
 async def facets():
     return {

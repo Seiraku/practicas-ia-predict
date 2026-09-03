@@ -24,22 +24,26 @@ def init(db, get_reco):
     _get_reco = get_reco
 
 
+HABILIDAD_OBJETIVO = "Investigación UX"
+
 TAREAS = [
-    {"numero": 1, "clave": "T1", "nombre": "Encontrar prácticas relevantes",
-     "titulo": "Tarea 1: Encontrar prácticas relevantes",
-     "instruccion": "Busca 3 prácticas profesionales relacionadas con UX/UI que sean relevantes para un estudiante de Ingeniería en Informática (Santiago de Chile, Valparaíso, Viña del Mar o Rancagua). Abre el detalle de las 3 prácticas y revisa, en cada una, si el trabajo realizado puede usarse para tu propio portafolio o si cubren gastos de transporte.",
-     "ayuda": "Usa el buscador o los filtros, abre el detalle de las 3 prácticas y revisa sus beneficios."},
-    {"numero": 2, "clave": "T2", "nombre": "Guardar 3 prácticas UX/UI",
-     "titulo": "Tarea 2: Guardar 3 prácticas UX/UI",
-     "instruccion": "Guarda 3 prácticas relacionadas con UX/UI para revisarlas posteriormente. No es necesario que sean las mismas que abriste antes.",
-     "ayuda": "Usa el botón «Guardar» en la tarjeta o en el detalle de cada práctica."},
+    {"numero": 1, "clave": "T1", "nombre": "Completar tu perfil",
+     "titulo": "Tarea 1: Completar tu perfil",
+     "instruccion": f"Agrega a tu perfil la habilidad «{HABILIDAD_OBJETIVO}».",
+     "ayuda": "Abre la pestaña «Mi perfil», escribe la habilidad en el campo de habilidades y agrégala."},
+    {"numero": 2, "clave": "T2", "nombre": "Marcar prácticas de interés",
+     "titulo": "Tarea 2: Marcar prácticas con «Me interesa»",
+     "instruccion": "Marca con «Me interesa» una práctica de UX/UI que ofrezca proyectos para portafolio y "
+                    "luego marca 2 prácticas más parecidas a esa.",
+     "ayuda": "Revisa los beneficios de cada práctica y usa el botón «Me interesa» en la tarjeta o en el detalle."},
     {"numero": 3, "clave": "T3", "nombre": "Revisar y comparar alternativas",
      "titulo": "Tarea 3: Revisar y comparar las alternativas",
-     "instruccion": "Revisa las 3 prácticas UX/UI que guardaste y utiliza la función de comparación para evaluar sus características principales.",
-     "ayuda": "Agrega las 3 prácticas guardadas a la comparación y abre la pestaña «Comparación»."},
-    {"numero": 4, "clave": "T4", "nombre": "Postular a las prácticas",
-     "titulo": "Tarea 4: Postular a las prácticas",
-     "instruccion": "Postula a las 3 prácticas UX/UI que guardaste.",
+     "instruccion": "Revisa las 3 prácticas que marcaste con «Me interesa» y utiliza la función de comparación "
+                    "para evaluar sus características principales.",
+     "ayuda": "Agrega las 3 prácticas de «Me interesa» a la comparación y abre la pestaña «Comparación»."},
+    {"numero": 4, "clave": "T4", "nombre": "Postular a 2 prácticas",
+     "titulo": "Tarea 4: Postular a 2 prácticas",
+     "instruccion": "Postula a 2 de las 3 prácticas que marcaste con «Me interesa».",
      "ayuda": "Usa el botón «Postular» en cada práctica."},
 ]
 
@@ -56,11 +60,28 @@ def _activas(rows):
 # Conjunto de prácticas relacionadas con UX/UI definido por el sistema.
 UXUI_IDS = {3, 4, 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26}
 
+TIPOS_DISENO = {"ux", "ux/ui", "design"}
+
+
+def _es_diseno(p: dict) -> bool:
+    return (p.get("tipo_practica") or "").strip().lower() in TIPOS_DISENO
+
+
+def _tiene_portafolio(p: dict) -> bool:
+    return "portafolio" in (p.get("beneficios") or "").lower()
+
+
+def _objetivo_ids() -> set:
+    """Prácticas de diseño UX/UI que ofrecen proyectos para portafolio."""
+    return {p["id"] for p in _get_reco().practicas if _es_diseno(p) and _tiene_portafolio(p)}
+
 CLICK_EVENTS = {
     "PRACTICE_SELECTED", "PRACTICE_VIEWED", "PRACTICE_SAVED", "PRACTICE_UNSAVED",
     "APPLICATION_STARTED", "COMPARE_ADDED", "COMPARE_REMOVED", "COMPARISON_VIEWED",
     "RECOMMENDATION_CLICKED", "AI_EXPLANATION_VIEWED", "TRANSPARENCY_VIEWED",
     "SEARCH", "FILTER_APPLIED", "FILTER_REMOVED", "CLICK",
+    "PROFILE_SKILL_ADDED", "PROFILE_SKILL_REMOVED",
+    "PROFILE_INTEREST_ADDED", "PROFILE_INTEREST_REMOVED",
 }
 RECOMMENDATION_EVENTS = {"RECOMMENDATION_VIEWED", "RECOMMENDATION_CLICKED",
                          "AI_EXPLANATION_VIEWED", "TRANSPARENCY_VIEWED"}
@@ -115,6 +136,12 @@ class EventoIn(BaseModel):
 class PracticaRef(BaseModel):
     practica_id: int
     origen: Optional[str] = None
+
+
+class AtributoPerfilIn(BaseModel):
+    campo: Literal["habilidades", "intereses"]
+    valor: str
+    accion: Literal["add", "remove"] = "add"
 
 
 # ---------------- helpers ----------------
@@ -190,6 +217,7 @@ async def _estado(s: dict) -> dict:
         "sesion": publica,
         "tareas_definicion": TAREAS,
         "tareas": _activas(tareas),
+        "perfil": s.get("perfil") or PERFIL_PRUEBA,
         "encontradas": s.get("found_practices", []),
         "vistas": s.get("viewed_practices", []),
         "guardadas": s.get("saved_practices", []),
@@ -220,6 +248,8 @@ async def crear_sesion(body: SesionIn):
         "completed": False, "selected_practices": [], "saved_practices": [], "applications": [],
         "found_practices": [], "viewed_practices": [], "compared_practices": [],
         "last_activity": iso(), "inactive_seconds": 0,
+        "perfil": {**PERFIL_PRUEBA, "habilidades": list(PERFIL_PRUEBA["habilidades"]),
+                   "intereses": list(PERFIL_PRUEBA["intereses"])},
     }
     await _db.test_sessions.insert_one(dict(doc))
     tareas = []
@@ -250,6 +280,43 @@ async def obtener_sesion(session_id: str):
 @router.get("/profile")
 async def perfil_prueba():
     return PERFIL_PRUEBA
+
+
+@router.get("/sessions/{session_id}/profile")
+async def perfil_sesion(session_id: str):
+    s = await _sesion(session_id)
+    return s.get("perfil") or PERFIL_PRUEBA
+
+
+@router.post("/sessions/{session_id}/profile")
+async def editar_perfil_sesion(session_id: str, body: AtributoPerfilIn):
+    s = await _sesion_activa(session_id)
+    await _detectar_inactividad(s)
+    s = await _sesion(session_id)
+    perfil = dict(s.get("perfil") or PERFIL_PRUEBA)
+    valores = list(perfil.get(body.campo, []))
+    valor = body.valor.strip()
+    if not valor:
+        raise HTTPException(400, "Escribe un valor antes de agregarlo")
+    existe = next((v for v in valores if v.lower() == valor.lower()), None)
+    if body.accion == "add":
+        if existe:
+            raise HTTPException(400, f"«{existe}» ya está en tu perfil")
+        if len(valores) >= 20:
+            raise HTTPException(400, "Alcanzaste el máximo de elementos en este campo")
+        valores.append(valor)
+    else:
+        if not existe:
+            raise HTTPException(404, "Ese elemento no está en tu perfil")
+        valores.remove(existe)
+    perfil[body.campo] = valores
+    await _db.test_sessions.update_one({"id": session_id},
+                                       {"$set": {"perfil": perfil, "last_activity": iso()}})
+    evento = ("PROFILE_SKILL_" if body.campo == "habilidades" else "PROFILE_INTEREST_") + \
+             ("ADDED" if body.accion == "add" else "REMOVED")
+    await _log(session_id, s["participant_id"], s["current_task"], evento, "test_profile",
+               {"campo": body.campo, "valor": valor})
+    return await _estado(await _sesion(session_id))
 
 
 @router.post("/sessions/{session_id}/events")
@@ -302,11 +369,17 @@ async def practicas_sesion(session_id: str, q: Optional[str] = None, ciudad: Opt
                            tipo_practica: Optional[str] = None):
     s = await _sesion(session_id)
     reco = _get_reco()
+    perfil = s.get("perfil") or PERFIL_PRUEBA
     filtros = {"q": q, "ciudad": ciudad, "modalidad": modalidad, "duracion": duracion,
                "tipo_practica": tipo_practica}
     if s["version"] == "predictive":
         interacciones = await _interacciones_sesion(session_id)
-        items = reco.recomendar(PERFIL_PRUEBA, interacciones, "equilibrado", True, filtros=filtros)
+        items = reco.recomendar(perfil, interacciones, "equilibrado", True, filtros=filtros)
+        similares = _similares_a_marcadas(s)
+        if similares:
+            for it in items:
+                it["similar_a_marcadas"] = it["id"] in similares
+            items.sort(key=lambda it: 0 if it["id"] in similares else 1)
     else:
         items = sorted([p for p in reco.practicas if _pasa_filtros(p, filtros)], key=lambda p: p["id"])
     return {"items": items, "explicaciones_activas": s["version"] == "predictive"}
@@ -321,11 +394,13 @@ async def detalle_sesion(session_id: str, practica_id: int):
         raise HTTPException(404, "Práctica no encontrada")
     out = dict(p)
     if s["version"] == "predictive":
+        perfil = s.get("perfil") or PERFIL_PRUEBA
         interacciones = await _interacciones_sesion(session_id)
         centroide = reco.behavior(interacciones)[0]
-        f = reco.features(PERFIL_PRUEBA, p, centroide)
-        out["explicaciones"] = reco.explicar(PERFIL_PRUEBA, f, p, interacciones)
+        f = reco.features(perfil, p, centroide)
+        out["explicaciones"] = reco.explicar(perfil, f, p, interacciones)
         out["senales"] = reco.senales(f, interacciones)
+        out["similar_a_marcadas"] = practica_id in _similares_a_marcadas(s)
     return out
 
 
@@ -394,44 +469,58 @@ async def postular(session_id: str, body: PracticaRef):
 
 
 # ---------------- validación y avance ----------------
-def _uxui_guardadas(s: dict) -> list:
-    """Prácticas UX/UI guardadas en la sesión (hasta 3, en orden de guardado)."""
-    return [p for p in s.get("saved_practices", []) if p in UXUI_IDS][:3]
+def _similares_a_marcadas(s: dict) -> set:
+    """Prácticas parecidas a las marcadas con «Me interesa»: mismo ámbito de diseño y beneficios en común."""
+    marcadas = s.get("saved_practices", [])
+    if not marcadas:
+        return set()
+    reco = _get_reco()
+    por_id = {p["id"]: p for p in reco.practicas}
+    refs = [por_id[i] for i in marcadas if i in por_id]
+    similares = set()
+    for p in reco.practicas:
+        if p["id"] in marcadas:
+            continue
+        for g in refs:
+            if _es_diseno(p) == _es_diseno(g) and _tiene_portafolio(p) == _tiene_portafolio(g):
+                similares.add(p["id"])
+                break
+    return similares
+
+
+def _marcadas_objetivo(s: dict) -> list:
+    """Prácticas de diseño con proyectos para portafolio marcadas en la sesión (hasta 3, en orden)."""
+    objetivo = _objetivo_ids()
+    return [p for p in s.get("saved_practices", []) if p in objetivo][:3]
 
 
 async def _validar(s: dict) -> Optional[str]:
     n = s["current_task"]
-    session_id = s["id"]
-    encontradas = s.get("found_practices", [])
-    objetivo = _uxui_guardadas(s)
+    objetivo = _marcadas_objetivo(s)
     if n == 1:
-        busquedas = await _db.interaction_events.count_documents(
-            {"session_id": session_id, "task_number": 1, "event_type": {"$in": ["SEARCH", "FILTER_APPLIED"]}})
-        if busquedas == 0:
-            return "Utiliza el buscador o los filtros para encontrar las prácticas antes de continuar."
-        if len(encontradas) < 3:
-            return (f"Debes abrir el detalle de 3 prácticas relacionadas con UX/UI y revisar sus beneficios "
-                    f"(portafolio o gastos de transporte). Actualmente has revisado {len(encontradas)} de 3.")
+        habilidades = [h.lower() for h in (s.get("perfil") or PERFIL_PRUEBA).get("habilidades", [])]
+        if HABILIDAD_OBJETIVO.lower() not in habilidades:
+            return (f"Para continuar agrega la habilidad «{HABILIDAD_OBJETIVO}» en la pestaña «Mi perfil».")
     if n == 2:
         if len(objetivo) < 3:
-            return (f"Para continuar debes guardar 3 prácticas relacionadas con UX/UI. "
-                    f"Actualmente has guardado {len(objetivo)} de 3.")
+            return (f"Debes marcar con «Me interesa» 3 prácticas de UX/UI que ofrezcan proyectos para "
+                    f"portafolio. Actualmente tienes {len(objetivo)} de 3.")
     if n == 3:
         if len(objetivo) < 3:
-            return "Primero guarda 3 prácticas relacionadas con UX/UI."
+            return "Primero marca con «Me interesa» 3 prácticas de UX/UI con proyectos para portafolio."
         comparadas = set(s.get("compared_practices", []))
         if not set(objetivo).issubset(comparadas):
-            return "Agrega las 3 prácticas guardadas a la comparación para continuar."
+            return "Agrega las 3 prácticas de «Me interesa» a la comparación para continuar."
         abiertas = await _db.interaction_events.count_documents(
-            {"session_id": session_id, "task_number": 3, "event_type": "COMPARISON_VIEWED"})
+            {"session_id": s["id"], "task_number": 3, "event_type": "COMPARISON_VIEWED"})
         if abiertas == 0:
             return "Abre la comparación para revisar las características de las 3 prácticas."
     if n == 4:
         postuladas = {a["practica_id"] for a in s.get("applications", [])}
-        if not objetivo or not set(objetivo).issubset(postuladas):
-            faltan = len([p for p in objetivo if p not in postuladas]) or 3
-            return (f"Para continuar debes completar la postulación a las 3 prácticas guardadas. "
-                    f"Faltan {faltan}.")
+        hechas = len([p for p in objetivo if p in postuladas])
+        if hechas < 2:
+            return (f"Para continuar debes postular a 2 de las 3 prácticas marcadas con «Me interesa». "
+                    f"Actualmente tienes {hechas} de 2.")
     return None
 
 

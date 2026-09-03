@@ -18,6 +18,8 @@ export const compararPractica = (id, practica_id) =>
   testApi.post(`/sessions/${id}/compare`, { practica_id }).then((r) => r.data);
 export const guardarPractica = (id, practica_id, origen) =>
   testApi.post(`/sessions/${id}/saved`, { practica_id, origen }).then((r) => r.data);
+export const editarPerfilSesion = (id, campo, valor, accion = "add") =>
+  testApi.post(`/sessions/${id}/profile`, { campo, valor, accion }).then((r) => r.data);
 export const postularPractica = (id, practica_id, origen) =>
   testApi.post(`/sessions/${id}/apply`, { practica_id, origen }).then((r) => r.data);
 export const avanzar = (id) => testApi.post(`/sessions/${id}/advance`).then((r) => r.data);
