@@ -325,8 +325,9 @@ PERFILES = [
         "mencion": "UX/UI Developer",
         "ano": "3",
         "especialidad": "Ciencia de Datos",
-        "habilidades": ["Python (pandas, numpy)", "SQL", "Visualización (Matplotlib, Seaborn)", "Fundamentos de machine learning"],
-        "intereses": ["Análisis de datos", "Modelado predictivo", "Visualización"],
+        "habilidades": ["UX/UI", "Diseño UX", "Diseño visual", "Ingeniería de front-end",
+                        "Figma", "Prototipado", "Accesibilidad"],
+        "intereses": ["Front-end", "Diseño UX", "Investigación UX", "UX/UI"],
         "preferencias": {"modalidad": "Remoto parcial", "duracion_min_max_meses": "3-6", "busca_mentor": True},
     },
     {
@@ -336,8 +337,9 @@ PERFILES = [
         "mencion": "UX/UI Developer",
         "ano": "4",
         "especialidad": "Desarrollo Web / Front-end",
-        "habilidades": ["HTML/CSS", "JavaScript (ES6)", "React básico", "Git"],
-        "intereses": ["Interfaces", "UX", "Componentes reutilizables"],
+        "habilidades": ["UX/UI", "Diseño UX", "Diseño visual", "Ingeniería de front-end",
+                        "Figma", "Prototipado", "Accesibilidad"],
+        "intereses": ["Front-end", "Diseño UX", "Investigación UX", "UX/UI"],
         "preferencias": {"modalidad": "Híbrido", "duracion_min_max_meses": "4-6", "posibilidad_contratacion": True},
     },
     {
@@ -347,8 +349,9 @@ PERFILES = [
         "mencion": "UX/UI Developer",
         "ano": "3",
         "especialidad": "Infraestructura y DevOps",
-        "habilidades": ["Linux básico", "Administración de sistemas", "Conceptos de redes", "Scripting (Bash, Python)", "Docker (conceptos)"],
-        "intereses": ["Operaciones", "Automatización", "Despliegue/infraestructura"],
+        "habilidades": ["UX/UI", "Diseño UX", "Diseño visual", "Ingeniería de front-end",
+                        "Figma", "Prototipado", "Accesibilidad"],
+        "intereses": ["Front-end", "Diseño UX", "Investigación UX", "UX/UI"],
         "preferencias": {"modalidad": "Presencial o remoto parcial", "duracion_min_max_meses": "2-4", "exposicion_infra": True},
     },
 ]
@@ -362,12 +365,11 @@ PERFIL_PRUEBA = {
     "ano": "Estudiante universitario",
     "especialidad": "UX/UI y Desarrollo Front-end",
     "habilidades": [
-        "Figma", "React.js", "JavaScript", "Python", "UX/UI",
-        "Prototipado", "HTML/CSS", "Accesibilidad",
+        "UX/UI", "Diseño UX", "Diseño visual", "Ingeniería de front-end",
+        "Figma", "Prototipado", "Accesibilidad",
     ],
     "intereses": [
-        "Diseño de interfaces", "Desarrollo Front-end", "Experiencia de usuario",
-        "Desarrollo de software", "Inteligencia artificial",
+        "Front-end", "Diseño UX", "Investigación UX", "UX/UI",
     ],
     "preferencias": {
         "modalidad": "Remoto, Híbrido o Presencial",

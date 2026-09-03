@@ -29,6 +29,11 @@ Idioma de comunicación con el usuario: **español**.
 - **2026-06 — Test flaky resuelto**: el fixture de limpieza de `tests/test_test_mode.py` borraba sesiones de otros
   workers de xdist; ahora solo borra las sesiones creadas por su propio worker. 23/23 tests en verde.
 
+- **2026-06 — Perfil orientado a UX/UI**: en los 3 perfiles del portal y en `PERFIL_PRUEBA` se quitaron las
+  habilidades ajenas a UX/UI. Ahora habilidades = UX/UI, Diseño UX, Diseño visual, Ingeniería de front-end,
+  Figma, Prototipado, Accesibilidad; intereses = Front-end, Diseño UX, Investigación UX, UX/UI
+  (`data_seed.py` + migración aplicada a la colección `perfiles`).
+
 ## Backlog
 - P1: Actualizar `README.md` (ejecución, Modo Prueba, panel de investigador, catálogo de 31 prácticas, exports).
 - P2: Preguntar en una línea por qué se saltó una tarea.
